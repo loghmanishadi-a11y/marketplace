@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { blobEnabled } from "@/lib/storage";
+import { uploadMode } from "@/lib/storage";
 import { PhotoUploader } from "./photo-uploader";
 
 export default async function NewListingPage() {
@@ -13,7 +13,7 @@ export default async function NewListingPage() {
           indicatif et une description minimaliste en français et en anglais, que vous validez à l&apos;étape suivante.
         </p>
       </div>
-      <PhotoUploader useBlob={blobEnabled()} />
+      <PhotoUploader mode={uploadMode()} />
     </div>
   );
 }

@@ -1,14 +1,18 @@
 "use client";
 
-import { upload } from "@vercel/blob/client";
+import { upload, uploadPresigned } from "@vercel/blob/client";
 import type { Photo } from "@/db/schema";
+import { BLOB_MISSING_MESSAGE, type UploadMode } from "./upload-mode";
 
 export const ACCEPTED_TYPES = "image/jpeg,image/png,image/webp";
 
-export async function uploadPhoto(file: File, useBlob: boolean, onProgress?: (pct: number) => void): Promise<Photo> {
-  if (useBlob) {
+export async function uploadPhoto(file: File, mode: UploadMode, onProgress?: (pct: number) => void): Promise<Photo> {
+  if (mode === "unavailable") throw new Error(BLOB_MISSING_MESSAGE);
+
+  if (mode === "blob" || mode === "blob-presigned") {
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]+/g, "-").toLowerCase();
-    const blob = await upload(`listings/${safeName}`, file, {
+    const send = mode === "blob" ? upload : uploadPresigned;
+    const blob = await send(`listings/${safeName}`, file, {
       access: "public",
       handleUploadUrl: "/api/blob/upload",
       contentType: file.type,

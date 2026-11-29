@@ -3,10 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ACCEPTED_TYPES, uploadPhoto } from "@/lib/upload-client";
+import { BLOB_MISSING_TEXT, type UploadMode } from "@/lib/upload-mode";
 
 type Item = { file: File; preview: string };
 
-export function PhotoUploader({ useBlob }: { useBlob: boolean }) {
+export function PhotoUploader({ mode }: { mode: UploadMode }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [items, setItems] = useState<Item[]>([]);
@@ -41,7 +42,7 @@ export function PhotoUploader({ useBlob }: { useBlob: boolean }) {
       const done: number[] = items.map(() => 0);
       const photos = await Promise.all(
         items.map((item, i) =>
-          uploadPhoto(item.file, useBlob, (pct) => {
+          uploadPhoto(item.file, mode, (pct) => {
             done[i] = pct;
             setProgress(Math.round(done.reduce((a, b) => a + b, 0) / items.length));
           }),
@@ -67,6 +68,14 @@ export function PhotoUploader({ useBlob }: { useBlob: boolean }) {
 
   return (
     <div className="space-y-5">
+      {mode === "unavailable" && (
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+          {BLOB_MISSING_TEXT}{" "}
+          <a className="underline" href="/api/health" target="_blank">
+            Voir le diagnostic
+          </a>
+        </p>
+      )}
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -142,9 +151,9 @@ export function PhotoUploader({ useBlob }: { useBlob: boolean }) {
         <button className="btn-secondary" disabled={items.length === 0 || busy} onClick={() => submit(false)}>
           Téléverser sans IA
         </button>
-        {!useBlob && (
+        {mode === "local" && (
           <span className="text-xs text-amber-700">
-            Mode local : photos enregistrées dans <code>.uploads/</code> (BLOB_READ_WRITE_TOKEN absent).
+            Mode local : photos enregistrées dans <code>.uploads/</code> (aucun Blob store configuré).
           </span>
         )}
       </div>

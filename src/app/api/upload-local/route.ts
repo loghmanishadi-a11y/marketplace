@@ -2,15 +2,22 @@ import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/http";
+import { BLOB_MISSING_MESSAGE } from "@/lib/upload-mode";
 import { blobEnabled, extensionFor, LOCAL_UPLOAD_DIR, LOCAL_UPLOAD_PREFIX, localUploadPath } from "@/lib/storage";
 
 const ALLOWED = ["image/jpeg", "image/png", "image/webp"];
 
-// Development fallback used only when BLOB_READ_WRITE_TOKEN is not set.
+// Development fallback used only when no Blob credentials are configured.
 // Vercel's filesystem is read-only, so this is refused in production.
 export async function POST(request: Request) {
-  if (blobEnabled() || process.env.VERCEL) {
-    return NextResponse.json({ error: "Stockage local désactivé : utilisez Vercel Blob." }, { status: 400 });
+  if (blobEnabled()) {
+    return NextResponse.json(
+      { error: "Vercel Blob est configuré : rechargez la page pour téléverser vers Blob." },
+      { status: 409 },
+    );
+  }
+  if (process.env.VERCEL) {
+    return NextResponse.json({ error: BLOB_MISSING_MESSAGE }, { status: 503 });
   }
   try {
     const form = await request.formData();

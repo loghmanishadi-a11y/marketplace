@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import type { Attribute, Listing, Photo } from "@/db/schema";
 import { CATEGORIES, CONDITIONS, formatPrice } from "@/lib/catalog";
 import { ACCEPTED_TYPES, uploadPhoto } from "@/lib/upload-client";
+import type { UploadMode } from "@/lib/upload-mode";
 
 type SerializedListing = Omit<Listing, "createdAt" | "updatedAt" | "analyzedAt" | "locationConfirmed" | "publishedAt"> & {
   locationConfirmed: string | null;
@@ -55,7 +56,7 @@ function toForm(l: SerializedListing): FormState {
   };
 }
 
-export function EditForm({ listing, useBlob }: { listing: SerializedListing; useBlob: boolean }) {
+export function EditForm({ listing, uploadMode }: { listing: SerializedListing; uploadMode: UploadMode }) {
   const router = useRouter();
   const [form, setForm] = useState<FormState>(() => toForm(listing));
   const [suggestedPrice, setSuggestedPrice] = useState(listing.suggestedPrice);
@@ -106,7 +107,7 @@ export function EditForm({ listing, useBlob }: { listing: SerializedListing; use
     setError(null);
     setBusy("upload");
     try {
-      const uploaded = await Promise.all(Array.from(files).map((f) => uploadPhoto(f, useBlob)));
+      const uploaded = await Promise.all(Array.from(files).map((f) => uploadPhoto(f, uploadMode)));
       setForm((f) => ({ ...f, photos: [...f.photos, ...uploaded].slice(0, 20) }));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

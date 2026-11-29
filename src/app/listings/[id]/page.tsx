@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { StatusBadge } from "@/components/status-badge";
 import { getListing } from "@/lib/listings";
-import { blobEnabled } from "@/lib/storage";
+import { uploadMode } from "@/lib/storage";
 import { EditForm } from "./edit-form";
 
 export default async function ListingPage(props: PageProps<"/listings/[id]">) {
@@ -33,7 +33,7 @@ export default async function ListingPage(props: PageProps<"/listings/[id]">) {
         </div>
       )}
 
-      <EditForm listing={JSON.parse(JSON.stringify(listing))} useBlob={blobEnabled()} />
+      <EditForm listing={JSON.parse(JSON.stringify(listing))} uploadMode={uploadMode()} />
     </div>
   );
 }

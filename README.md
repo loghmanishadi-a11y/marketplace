@@ -90,13 +90,17 @@ Scripts utiles : `npm run build`, `npm run start`, `npm run lint`, `npm run type
 3. **Base de données** : onglet *Storage* du projet → *Create Database* → **Neon (Postgres)** → connecter au projet.
    `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `POSTGRES_URL`… sont ajoutées automatiquement.
 4. **Blob** : *Storage* → *Create* → **Blob** → connecter au projet (ajoute `BLOB_READ_WRITE_TOKEN`). Le store doit
-   autoriser l'accès **public** (les photos sont lues par OpenAI et Facebook via leur URL).
+   autoriser l'accès **public** (les photos sont lues par OpenAI et Facebook via leur URL), et être connecté à
+   l'environnement **Production** (et Preview si besoin). Un préfixe personnalisé (`<PRÉFIXE>_READ_WRITE_TOKEN`) est
+   détecté automatiquement, de même qu'un store exposant seulement `BLOB_STORE_ID` (authentification OIDC Vercel).
 5. **Variables** : *Settings → Environment Variables* : `OPENAI_API_KEY`, `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`,
    `SESSION_SECRET`, `APP_URL`, `APP_PASSWORD`.
 6. **Migrations** : automatiques. `npm run build` exécute d'abord `scripts/migrate.mjs`, qui applique les migrations
    de `drizzle/` via `DATABASE_URL_UNPOOLED` (à défaut `DATABASE_URL`). Sans URL de base, l'étape est ignorée et le
    build continue ; une base configurée mais injoignable fait échouer le build. `SKIP_DB_MIGRATIONS=1` désactive l'étape.
 7. **Déployer** (*Deployments → Redeploy*, ou tout simplement un `git push`).
+8. **Vérifier** : ouvrir `/api/health`, qui indique quels services ce déploiement voit (base, table `listings`, Blob et
+   nom de la variable utilisée, OpenAI, Facebook, `SESSION_SECRET`), sans jamais afficher de valeur secrète.
 
 L'analyse IA et la publication Facebook peuvent prendre plusieurs secondes : ces routes déclarent `maxDuration = 60`.
 
@@ -132,6 +136,7 @@ src/
     listings/[id]/publish/           Page Facebook + assistant Marketplace
     api/blob/upload                  jetons de téléversement Vercel Blob
     api/upload-local, api/uploads    stockage local (dev sans Blob)
+    api/health                       diagnostic de configuration (sans secrets)
     api/listings[/id][/analyze|/facebook|/photos-zip]
     api/facebook/{login,callback,logout,pages}
   db/schema.ts                       schéma Drizzle (table listings)
