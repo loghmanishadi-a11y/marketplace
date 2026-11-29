@@ -13,6 +13,32 @@ Application Next.js (App Router, TypeScript) pour préparer des annonces de seco
      via l'API Graph ;
    - **(b)** assistant **« Copier vers Marketplace »** : boutons copier pour chaque champ (FR, EN, bilingue), ZIP des
      photos, et ouverture de `facebook.com/marketplace/create/item`.
+5. **Rechercher un article** (`/recherches`) : vous enregistrez les articles recherchés (mot-clé, prix min/max, ville et
+   rayon facultatifs), vous cochez ceux à consulter, et l'app génère les liens de recherche Facebook Marketplace pour
+   les principales villes du Québec.
+
+## Rechercher un article
+
+Facebook n'offre **aucune API publique de recherche Marketplace**, et le scraping (surtout depuis Vercel) est bloqué et
+contraire aux conditions d'utilisation : l'application **ne récupère ni ne stocke aucun résultat**. Seules les
+recherches sont enregistrées (table `saved_searches`). Pour chaque recherche sélectionnée, elle construit des URL de la
+forme :
+
+```
+https://www.facebook.com/marketplace/<ville>/search?query=<mot-clé>&minPrice=<min>&maxPrice=<max>&radius=<km>
+```
+
+Chaque carte s'ouvre dans un nouvel onglet, dans **votre session Facebook** (soyez connecté dans le navigateur).
+« Ouvrir toutes » ouvre un onglet par ville (autorisez les pop-up pour le site si un seul s'ouvre).
+
+- Sans ville, une recherche couvre toutes les villes configurées ; avec une ville, seule celle-ci.
+- Villes par défaut : Montréal (`montreal`), Québec (`quebec`), Laval, Gatineau, Longueuil, Sherbrooke, Trois-Rivières
+  (`troisrivieres`), Saguenay, Lévis (`levis`). Les slugs suivent la convention Facebook (minuscules, sans accents,
+  espaces ni tirets). Facebook redirige toute visite non connectée vers la page de connexion : les slugs ne peuvent pas
+  être validés automatiquement. Si une ville ne fonctionne pas, ouvrez Marketplace connecté, choisissez la ville dans
+  le filtre d'emplacement et copiez le segment après `/marketplace/` de l'URL (slug ou identifiant numérique).
+- Liste configurable avec `MARKETPLACE_CITIES` (`Nom=slug,Nom=slug,…`). Modifier la liste ne touche pas aux recherches
+  déjà enregistrées, mais une recherche liée à une ville retirée affichera le slug brut.
 
 ## Limite Facebook Marketplace (à lire)
 
@@ -43,7 +69,7 @@ Prérequis : Node.js ≥ 20.9 et une base Postgres (une base Neon gratuite ou un
 ```bash
 npm install
 cp .env.example .env.local      # puis remplissez les valeurs
-npm run db:migrate              # crée la table listings
+npm run db:migrate              # crée les tables listings et saved_searches
 npm run dev                     # http://localhost:3000
 ```
 
@@ -79,6 +105,7 @@ Scripts utiles : `npm run build`, `npm run start`, `npm run lint`, `npm run type
 | `SESSION_SECRET` | pour (a) | ≥ 32 caractères ; chiffre (AES-256-GCM) le cookie contenant le jeton Facebook. `openssl rand -base64 32` |
 | `APP_PASSWORD` | fortement recommandé en prod | Protège toute l'app par HTTP Basic (n'importe quel identifiant + ce mot de passe). L'app n'a pas de comptes utilisateurs : sans ce mot de passe, quiconque connaît l'URL peut voir et modifier les annonces. |
 | `DEFAULT_CURRENCY` | non | Défaut `CAD`. |
+| `MARKETPLACE_CITIES` | non | Villes de « Rechercher un article », `Nom=slug` séparés par des virgules. Défaut : 9 principales villes du Québec. |
 
 ## Déploiement sur Vercel
 
@@ -136,12 +163,15 @@ src/
     listings/new/                    téléversement + lancement de l'analyse
     listings/[id]/                   écran de vérification / modification
     listings/[id]/publish/           Page Facebook + assistant Marketplace
+    recherches/[resultats/]          articles recherchés + liens de recherche Marketplace
     api/blob/upload                  jetons de téléversement Vercel Blob
     api/upload-local, api/uploads    stockage local (dev sans Blob)
     api/health                       diagnostic de configuration (sans secrets)
     api/listings[/id][/analyze|/facebook|/photos-zip]
+    api/searches[/id]                CRUD des recherches enregistrées
     api/facebook/{login,callback,logout,pages}
-  db/schema.ts                       schéma Drizzle (table listings)
+  db/schema.ts                       schéma Drizzle (tables listings, saved_searches)
+  lib/marketplace-search.ts          villes + construction des URL de recherche Marketplace
   lib/ai.ts                          prompt + schéma JSON de l'analyse vision
   lib/facebook.ts                    OAuth + API Graph
   lib/listing-text.ts                composition des textes FR/EN

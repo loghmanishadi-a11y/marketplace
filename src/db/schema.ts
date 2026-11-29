@@ -56,3 +56,17 @@ export const listings = pgTable("listings", {
 
 export type Listing = typeof listings.$inferSelect;
 export type NewListing = typeof listings.$inferInsert;
+
+// Saved Marketplace searches only; results are never fetched nor stored.
+export const savedSearches = pgTable("saved_searches", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  keyword: text("keyword").notNull(),
+  minPrice: integer("min_price"),
+  maxPrice: integer("max_price"),
+  // Marketplace location slug (see lib/marketplace-search.ts); null = every configured city.
+  city: text("city"),
+  radiusKm: integer("radius_km"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type SavedSearch = typeof savedSearches.$inferSelect;

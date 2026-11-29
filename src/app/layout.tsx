@@ -16,9 +16,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <Link href="/" className="font-semibold tracking-tight">
               Annonces Marketplace
             </Link>
-            <Link href="/listings/new" className="btn-primary">
-              + Nouvelle annonce
-            </Link>
+            <nav className="flex items-center gap-2">
+              <Link href="/recherches" className="btn-secondary">
+                Rechercher un article
+              </Link>
+              <Link href="/listings/new" className="btn-primary">
+                + Nouvelle annonce
+              </Link>
+            </nav>
           </div>
         </header>
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">{children}</main>
