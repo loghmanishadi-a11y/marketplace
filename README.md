@@ -65,7 +65,7 @@ Scripts utiles : `npm run build`, `npm run start`, `npm run lint`, `npm run type
 | Variable | Obligatoire | Rôle |
 | --- | --- | --- |
 | `DATABASE_URL` | oui | Chaîne Postgres (poolée). `POSTGRES_URL` est aussi acceptée. |
-| `DATABASE_URL_UNPOOLED` | recommandé | Connexion directe pour `drizzle-kit migrate` (fournie par l'intégration Neon). |
+| `DATABASE_URL_UNPOOLED` | recommandé | Connexion directe pour les migrations (fournie par l'intégration Neon). |
 | `BLOB_READ_WRITE_TOKEN` | oui en prod | Jeton Vercel Blob (défini automatiquement en connectant un Blob store). |
 | `OPENAI_API_KEY` | oui (sauf `AI_MOCK=1`) | Clé API OpenAI. |
 | `OPENAI_MODEL` | non | Modèle vision, défaut `gpt-4o-mini`. |
@@ -93,8 +93,9 @@ Scripts utiles : `npm run build`, `npm run start`, `npm run lint`, `npm run type
    autoriser l'accès **public** (les photos sont lues par OpenAI et Facebook via leur URL).
 5. **Variables** : *Settings → Environment Variables* : `OPENAI_API_KEY`, `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`,
    `SESSION_SECRET`, `APP_URL`, `APP_PASSWORD`.
-6. **Migrations** : soit en local avec les variables de prod (`vercel env pull .env.local && npm run db:migrate`), soit
-   automatiquement en remplaçant la *Build Command* par `npm run db:migrate && npm run build`.
+6. **Migrations** : automatiques. `npm run build` exécute d'abord `scripts/migrate.mjs`, qui applique les migrations
+   de `drizzle/` via `DATABASE_URL_UNPOOLED` (à défaut `DATABASE_URL`). Sans URL de base, l'étape est ignorée et le
+   build continue ; une base configurée mais injoignable fait échouer le build. `SKIP_DB_MIGRATIONS=1` désactive l'étape.
 7. **Déployer** (*Deployments → Redeploy*, ou tout simplement un `git push`).
 
 L'analyse IA et la publication Facebook peuvent prendre plusieurs secondes : ces routes déclarent `maxDuration = 60`.
