@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { connection, NextResponse } from "next/server";
 import { getDb } from "@/db";
+import { aiConfig } from "@/lib/ai";
 import { facebookConfigured } from "@/lib/facebook";
 import { blobConfig, blobRelatedEnvNames, uploadMode } from "@/lib/storage";
 
@@ -36,6 +37,7 @@ async function checkDatabase() {
 export async function GET() {
   await connection();
   const blob = blobConfig();
+  const ai = aiConfig();
   const sessionSecret = process.env.SESSION_SECRET ?? "";
   const database = await checkDatabase();
 
@@ -55,11 +57,13 @@ export async function GET() {
       source: blob?.source ?? null,
       relatedEnvNames: blobRelatedEnvNames(),
     },
-    openai: {
-      configured: present("OPENAI_API_KEY") || process.env.AI_MOCK === "1",
-      mock: process.env.AI_MOCK === "1",
-      model: process.env.OPENAI_MODEL ?? "gpt-4o-mini",
-      customBaseUrl: present("OPENAI_BASE_URL"),
+    ai: {
+      configured: ai !== null,
+      provider: ai?.provider ?? null,
+      model: ai?.model ?? null,
+      keySource: ai?.keySource ?? null,
+      openaiKey: present("OPENAI_API_KEY"),
+      geminiKey: present("GEMINI_API_KEY") || present("GOOGLE_API_KEY"),
     },
     facebook: {
       configured: facebookConfigured(),

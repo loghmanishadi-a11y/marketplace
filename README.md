@@ -3,7 +3,7 @@
 Application Next.js (App Router, TypeScript) pour préparer des annonces de seconde main :
 
 1. **Téléversement des photos** du produit (stockées dans **Vercel Blob**).
-2. **Analyse IA vision** (OpenAI ou API compatible) : description **minimaliste en français et en anglais** (le produit,
+2. **Analyse IA vision** (Google Gemini — gratuit — ou OpenAI) : description **minimaliste en français et en anglais** (le produit,
    ses attributs clés et ses dimensions, sans texte marketing), plus titre, catégorie, état et prix indicatif.
 3. **Écran de vérification** : vous corrigez les deux descriptions, le prix, la catégorie, l'état, les attributs, et vous
    **confirmez l'emplacement** (adresse, ville, code postal, position GPS facultative). L'annonce est enregistrée dans
@@ -33,7 +33,7 @@ Application Next.js (App Router, TypeScript) pour préparer des annonces de seco
 | Framework | Next.js 16 (App Router, Route Handlers, `proxy.ts`), React 19, Tailwind CSS 4 |
 | Base de données | Postgres (Neon / Vercel Postgres) via Drizzle ORM + driver `postgres` |
 | Fichiers | Vercel Blob (téléversement direct navigateur → Blob, sans limite de 4,5 Mo des fonctions) |
-| IA | SDK `openai`, Chat Completions + vision + sortie JSON stricte (`json_schema`) |
+| IA | SDK `openai`, Chat Completions + vision + sortie JSON stricte (`json_schema`), vers OpenAI ou l'endpoint compatible OpenAI de Gemini |
 | Facebook | OAuth « Facebook Login » + API Graph (`/me/accounts`, `/{page}/photos`, `/{page}/feed`) |
 
 ## Démarrage local
@@ -48,7 +48,7 @@ npm run dev                     # http://localhost:3000
 ```
 
 Sans `BLOB_READ_WRITE_TOKEN`, les photos sont enregistrées dans `.uploads/` (mode développement uniquement).
-Sans clé OpenAI, mettez `AI_MOCK=1` pour obtenir une analyse fictive et tester le parcours complet.
+Sans clé d'IA, mettez `AI_MOCK=1` pour obtenir une analyse fictive et tester le parcours complet.
 
 Postgres local rapide (Docker) :
 
@@ -67,7 +67,9 @@ Scripts utiles : `npm run build`, `npm run start`, `npm run lint`, `npm run type
 | `DATABASE_URL` | oui | Chaîne Postgres (poolée). `POSTGRES_URL` est aussi acceptée. |
 | `DATABASE_URL_UNPOOLED` | recommandé | Connexion directe pour les migrations (fournie par l'intégration Neon). |
 | `BLOB_READ_WRITE_TOKEN` | oui en prod | Jeton Vercel Blob (défini automatiquement en connectant un Blob store). |
-| `OPENAI_API_KEY` | oui (sauf `AI_MOCK=1`) | Clé API OpenAI. |
+| `GEMINI_API_KEY` | une des deux clés (sauf `AI_MOCK=1`) | Clé Google Gemini **gratuite** : [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Utilisée si `OPENAI_API_KEY` est absente. `GOOGLE_API_KEY` est aussi acceptée. |
+| `GEMINI_MODEL` | non | Défaut `gemini-3.5-flash-lite` (palier gratuit). |
+| `OPENAI_API_KEY` | une des deux clés (sauf `AI_MOCK=1`) | Clé API OpenAI (payante). Prioritaire si les deux clés sont définies. |
 | `OPENAI_MODEL` | non | Modèle vision, défaut `gpt-4o-mini`. |
 | `OPENAI_BASE_URL` | non | Pour un fournisseur compatible OpenAI. |
 | `AI_MOCK` | non | `1` = analyse fictive, pour les tests. |
@@ -90,17 +92,17 @@ Scripts utiles : `npm run build`, `npm run start`, `npm run lint`, `npm run type
 3. **Base de données** : onglet *Storage* du projet → *Create Database* → **Neon (Postgres)** → connecter au projet.
    `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `POSTGRES_URL`… sont ajoutées automatiquement.
 4. **Blob** : *Storage* → *Create* → **Blob** → connecter au projet (ajoute `BLOB_READ_WRITE_TOKEN`). Le store doit
-   autoriser l'accès **public** (les photos sont lues par OpenAI et Facebook via leur URL), et être connecté à
+   autoriser l'accès **public** (les photos sont lues par OpenAI et Facebook via leur URL ; Gemini les reçoit en base64), et être connecté à
    l'environnement **Production** (et Preview si besoin). Un préfixe personnalisé (`<PRÉFIXE>_READ_WRITE_TOKEN`) est
    détecté automatiquement, de même qu'un store exposant seulement `BLOB_STORE_ID` (authentification OIDC Vercel).
-5. **Variables** : *Settings → Environment Variables* : `OPENAI_API_KEY`, `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`,
+5. **Variables** : *Settings → Environment Variables* : `GEMINI_API_KEY` (ou `OPENAI_API_KEY`), `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`,
    `SESSION_SECRET`, `APP_URL`, `APP_PASSWORD`.
 6. **Migrations** : automatiques. `npm run build` exécute d'abord `scripts/migrate.mjs`, qui applique les migrations
    de `drizzle/` via `DATABASE_URL_UNPOOLED` (à défaut `DATABASE_URL`). Sans URL de base, l'étape est ignorée et le
    build continue ; une base configurée mais injoignable fait échouer le build. `SKIP_DB_MIGRATIONS=1` désactive l'étape.
 7. **Déployer** (*Deployments → Redeploy*, ou tout simplement un `git push`).
 8. **Vérifier** : ouvrir `/api/health`, qui indique quels services ce déploiement voit (base, table `listings`, Blob et
-   nom de la variable utilisée, OpenAI, Facebook, `SESSION_SECRET`), sans jamais afficher de valeur secrète.
+   nom de la variable utilisée, fournisseur et modèle d'IA, Facebook, `SESSION_SECRET`), sans jamais afficher de valeur secrète.
 
 L'analyse IA et la publication Facebook peuvent prendre plusieurs secondes : ces routes déclarent `maxDuration = 60`.
 

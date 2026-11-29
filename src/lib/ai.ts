@@ -1,11 +1,16 @@
 import "server-only";
-import OpenAI from "openai";
+import OpenAI, { APIError } from "openai";
 import { z } from "zod";
 import type { Photo } from "@/db/schema";
 import { CATEGORIES, CONDITIONS } from "./catalog";
 import { isLocalPhoto, readPhoto } from "./storage";
 
 const MAX_IMAGES = 6;
+// Gemini rejects requests above ~20 MB; images are sent inline as base64 (+33 %).
+const GEMINI_INLINE_BUDGET = 12 * 1024 * 1024;
+const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/";
+const GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const OPENAI_DEFAULT_MODEL = "gpt-4o-mini";
 
 export const analysisSchema = z.object({
   title_fr: z.string(),
@@ -83,10 +88,115 @@ Rules:
 Use Canadian French (fr-CA) spelling for French.`;
 }
 
-async function imageUrlFor(photo: Photo) {
-  if (!isLocalPhoto(photo)) return photo.url;
+export type AiProvider = "mock" | "openai" | "gemini";
+
+function env(name: string) {
+  const value = process.env[name]?.trim();
+  return value ? value : undefined;
+}
+
+function geminiKey() {
+  return env("GEMINI_API_KEY") ?? env("GOOGLE_API_KEY");
+}
+
+// OPENAI_API_KEY wins when both keys are set.
+export function aiConfig(): { provider: AiProvider; model: string; keySource: string | null } | null {
+  if (process.env.AI_MOCK === "1") return { provider: "mock", model: "mock", keySource: null };
+  if (env("OPENAI_API_KEY")) {
+    return { provider: "openai", model: env("OPENAI_MODEL") ?? OPENAI_DEFAULT_MODEL, keySource: "OPENAI_API_KEY" };
+  }
+  const key = geminiKey();
+  if (key) {
+    return {
+      provider: "gemini",
+      model: env("GEMINI_MODEL") ?? GEMINI_DEFAULT_MODEL,
+      keySource: env("GEMINI_API_KEY") ? "GEMINI_API_KEY" : "GOOGLE_API_KEY",
+    };
+  }
+  return null;
+}
+
+async function dataUrl(photo: Photo) {
   const { bytes, contentType } = await readPhoto(photo);
-  return `data:${contentType};base64,${bytes.toString("base64")}`;
+  return { url: `data:${contentType};base64,${bytes.toString("base64")}`, size: bytes.length };
+}
+
+async function imageUrls(photos: Photo[], provider: AiProvider) {
+  const selected = photos.slice(0, MAX_IMAGES);
+  if (provider !== "gemini") {
+    return Promise.all(selected.map(async (p) => (isLocalPhoto(p) ? (await dataUrl(p)).url : p.url)));
+  }
+  // The Gemini OpenAI-compatible endpoint only accepts inline base64 images.
+  const urls: string[] = [];
+  let total = 0;
+  for (const photo of selected) {
+    const { url, size } = await dataUrl(photo);
+    if (urls.length > 0 && total + size > GEMINI_INLINE_BUDGET) break;
+    if (size > GEMINI_INLINE_BUDGET) {
+      throw new Error("Photo trop volumineuse pour Gemini (plus de 12 Mo) : réduisez sa taille et réessayez.");
+    }
+    urls.push(url);
+    total += size;
+  }
+  return urls;
+}
+
+function friendlyError(error: unknown, provider: AiProvider, model: string): Error {
+  if (!(error instanceof APIError) || error.status === undefined) {
+    return error instanceof Error ? error : new Error(String(error));
+  }
+  const name = provider === "gemini" ? "Gemini" : "OpenAI";
+  switch (error.status) {
+    case 429:
+      return new Error(
+        provider === "gemini"
+          ? "Quota gratuit Gemini atteint (trop de requêtes par minute ou limite quotidienne). Patientez une minute puis relancez l'analyse ; le quota quotidien se réinitialise à minuit, heure du Pacifique. Suivi : https://aistudio.google.com/rate-limit"
+          : "Quota OpenAI dépassé ou crédit épuisé. Vérifiez la facturation sur https://platform.openai.com/settings/organization/billing puis relancez l'analyse.",
+      );
+    case 401:
+    case 403:
+      return new Error(`Clé API ${name} refusée (${error.status}). Vérifiez la variable ${provider === "gemini" ? "GEMINI_API_KEY" : "OPENAI_API_KEY"} puis redéployez.`);
+    case 404:
+      return new Error(
+        `Modèle ${name} « ${model} » introuvable ou non disponible pour cette clé. Définissez ${provider === "gemini" ? "GEMINI_MODEL" : "OPENAI_MODEL"} avec un modèle valide.`,
+      );
+    default:
+      return new Error(`Erreur ${name} (${error.status}) : ${error.message}`);
+  }
+}
+
+const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
+  typeof value === "string" && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
+
+const text = (value: unknown) => (typeof value === "string" ? value : value == null ? "" : String(value));
+const nullableText = (value: unknown) => (typeof value === "string" && value.trim() ? value : null);
+
+// Used when the provider ignored the strict schema (JSON mode fallback): coerce near-misses
+// instead of failing the whole analysis on a single malformed field.
+function normalize(raw: unknown): Analysis {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const price = typeof r.suggested_price === "string" ? Number(r.suggested_price.replace(/[^\d.]/g, "")) : r.suggested_price;
+  return analysisSchema.parse({
+    title_fr: text(r.title_fr),
+    title_en: text(r.title_en),
+    description_fr: text(r.description_fr),
+    description_en: text(r.description_en),
+    category: pick(r.category, CATEGORIES.map((c) => c.id), "misc"),
+    condition: pick(r.condition, CONDITIONS.map((c) => c.id), "used_good"),
+    brand: nullableText(r.brand),
+    dimensions: nullableText(r.dimensions),
+    attributes: Array.isArray(r.attributes)
+      ? r.attributes
+          .filter((a): a is Record<string, unknown> => Boolean(a) && typeof a === "object")
+          .map((a) => ({ label_fr: text(a.label_fr), label_en: text(a.label_en), value: text(a.value) }))
+      : [],
+    suggested_price: typeof price === "number" && Number.isFinite(price) ? Math.round(price) : null,
+  });
+}
+
+function parseJson(content: string) {
+  const trimmed = content.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  return JSON.parse(trimmed);
 }
 
 function mockAnalysis(): Analysis {
@@ -113,43 +223,74 @@ export async function analyzePhotos(
 ): Promise<{ analysis: Analysis; model: string }> {
   if (photos.length === 0) throw new Error("Aucune photo à analyser.");
 
-  if (process.env.AI_MOCK === "1") {
-    return { analysis: mockAnalysis(), model: "mock" };
+  const config = aiConfig();
+  if (!config) {
+    throw new Error(
+      "Aucune clé d'IA configurée : définissez GEMINI_API_KEY (gratuit, https://aistudio.google.com/apikey) ou OPENAI_API_KEY, puis redéployez. AI_MOCK=1 permet de tester sans IA.",
+    );
   }
-  if (!process.env.OPENAI_API_KEY) {
-    throw new Error("OPENAI_API_KEY n'est pas défini (ou définissez AI_MOCK=1 pour tester sans IA).");
-  }
+  if (config.provider === "mock") return { analysis: mockAnalysis(), model: "mock" };
 
-  const model = process.env.OPENAI_MODEL ?? "gpt-4o-mini";
-  const client = new OpenAI();
-  const images = await Promise.all(photos.slice(0, MAX_IMAGES).map(imageUrlFor));
+  const { provider, model } = config;
+  const client =
+    provider === "gemini"
+      ? new OpenAI({ apiKey: geminiKey(), baseURL: env("GEMINI_BASE_URL") ?? GEMINI_BASE_URL, maxRetries: 1 })
+      : new OpenAI({ maxRetries: 1 });
 
-  const completion = await client.chat.completions.create({
-    model,
-    temperature: 0.2,
-    response_format: {
-      type: "json_schema",
-      json_schema: { name: "listing", strict: true, schema: jsonSchema },
+  const images = await imageUrls(photos, provider);
+  const userContent = [
+    {
+      type: "text" as const,
+      text: opts.hint ? `Seller notes (trust these over the photo): ${opts.hint}` : "Analyze these photos of a single product.",
     },
-    messages: [
-      { role: "system", content: systemPrompt(opts.currency) },
-      {
-        role: "user",
-        content: [
-          {
-            type: "text",
-            text: opts.hint
-              ? `Seller notes (trust these over the photo): ${opts.hint}`
-              : "Analyze these photos of a single product.",
-          },
-          ...images.map((url) => ({ type: "image_url" as const, image_url: { url, detail: "auto" as const } })),
-        ],
-      },
-    ],
-  });
+    ...images.map((url) => ({
+      type: "image_url" as const,
+      image_url: provider === "gemini" ? { url } : { url, detail: "auto" as const },
+    })),
+  ];
+  const base = {
+    model,
+    // Gemini 3+ models are tuned for the default temperature; lower values can cause loops.
+    ...(provider === "openai" ? { temperature: 0.2 } : { reasoning_effort: "low" as const }),
+  };
 
-  const content = completion.choices[0]?.message?.content;
-  if (!content) throw new Error("Réponse vide du modèle de vision.");
-  const analysis = analysisSchema.parse(JSON.parse(content));
-  return { analysis, model: completion.model ?? model };
+  try {
+    let completion;
+    let strict = true;
+    try {
+      completion = await client.chat.completions.create({
+        ...base,
+        response_format: { type: "json_schema", json_schema: { name: "listing", strict: true, schema: jsonSchema } },
+        messages: [
+          { role: "system", content: systemPrompt(opts.currency) },
+          { role: "user", content: userContent },
+        ],
+      });
+    } catch (error) {
+      if (!(error instanceof APIError) || error.status !== 400) throw error;
+      // Some models/endpoints reject strict json_schema: retry in JSON mode with the schema in the prompt.
+      strict = false;
+      completion = await client.chat.completions.create({
+        model,
+        ...(provider === "openai" ? { temperature: 0.2 } : {}),
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "system",
+            content: `${systemPrompt(opts.currency)}\nReply with a single JSON object matching this JSON Schema, and nothing else:\n${JSON.stringify(jsonSchema)}`,
+          },
+          { role: "user", content: userContent },
+        ],
+      });
+    }
+
+    const content = completion.choices[0]?.message?.content;
+    if (!content) throw new Error("Réponse vide du modèle de vision.");
+    const parsed = parseJson(content);
+    const result = strict ? analysisSchema.safeParse(parsed) : null;
+    const analysis = result?.success ? result.data : normalize(parsed);
+    return { analysis, model: completion.model ?? model };
+  } catch (error) {
+    throw friendlyError(error, provider, model);
+  }
 }
