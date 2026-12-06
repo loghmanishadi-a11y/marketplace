@@ -1,0 +1,79 @@
+# Example configuration for Shadi (Québec / Montréal, Telegram, local Ollama).
+#
+# Copy this file to %USERPROFILE%\.ai-marketplace-monitor\config.toml and replace
+# the placeholders there. Never commit the real file: it holds secrets.
+# aimm always reads ~/.ai-marketplace-monitor/config.toml.
+
+#
+# AI: local Ollama (CPU only on this PC, so keep the timeout generous)
+#
+[ai.ollama]
+provider = "ollama"
+base_url = "http://localhost:11434/v1"
+model = "qwen3-vl:2b"
+timeout = 300
+max_retries = 2
+use_images = true
+image_detail = "low"
+
+#
+# Marketplace
+#
+[marketplace.facebook]
+# Facebook Marketplace city slugs, from https://www.facebook.com/marketplace/<slug>/search?query=...
+# Check them once in the browser; the web UI Assistant can also look them up.
+search_city = ['montreal', 'quebec']
+city_name = ['Montréal, QC', 'Québec, QC']
+currency = 'CAD'
+radius = [40, 40]
+search_interval = '1h'
+max_search_interval = '2h'
+notify = 'shadi'
+# Compte Facebook secondaire (pas le principal). Ne commitez jamais le mot de passe.
+# Option A : variables d'environnement Windows (recommandé) FACEBOOK_USERNAME / FACEBOOK_PASSWORD
+# Option B : remplacer les valeurs ci-dessous uniquement dans le fichier local ~/.ai-marketplace-monitor/config.toml
+username = "${FACEBOOK_USERNAME}"
+password = "${FACEBOOK_PASSWORD}"
+
+#
+# Notifications
+#
+[notification.telegram]
+# Remplacez par les vraies valeurs (voir docs/ai-marketplace-monitor-installation.md).
+telegram_token = '0000000000:REMPLACER_PAR_JETON_BOTFATHER'
+telegram_chat_id = '0000000000'
+
+[user.shadi]
+notify_with = 'telegram'
+
+#
+# Items to search (examples, edit freely)
+#
+[item.velo]
+search_phrases = ['vélo de route', 'road bike']
+description = "Vélo de route en bon état, taille M ou 54-56 cm, cadre aluminium ou carbone."
+keywords = 'vélo OR velo OR bike'
+antikeywords = ['enfant', 'kids', 'pièces', 'parts', 'brisé', 'broken']
+min_price = 150
+max_price = 800
+condition = ['used_like_new', 'used_good']
+delivery_method = 'local_pick_up'
+date_listed = 7
+rating = 3
+
+[item.iphone]
+search_phrases = ['iPhone 14', 'iPhone 15']
+description = "iPhone débloqué, batterie au-dessus de 85 %, sans fissure, pas de compte iCloud verrouillé."
+keywords = 'iPhone AND (14 OR 15)'
+antikeywords = ['case', 'étui', 'coque', 'screen protector', 'pièces', 'locked', 'verrouillé']
+min_price = 300
+max_price = 800
+date_listed = 1
+rating = 4
+
+[item.pneus_hiver]
+search_phrases = ['pneus hiver', 'winter tires']
+description = "Pneus d'hiver 16 ou 17 pouces avec ou sans jantes, usure inférieure à 50 %."
+antikeywords = ['été', 'summer', 'toutes saisons']
+max_price = 500
+search_interval = '3h'

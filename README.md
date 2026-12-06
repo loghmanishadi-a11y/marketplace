@@ -1,178 +1,405 @@
-# Annonces Marketplace
+> **Note:** this repository is an unmodified copy of upstream
+> [BoPeng/ai-marketplace-monitor](https://github.com/BoPeng/ai-marketplace-monitor)
+> at release tag `v0.10.16` (commit `d09e36040f9dcc26164e06015fb69281b06b9b49`),
+> licensed under the AGPL (see `LICENSE`). The only additions are this note,
+> `config.example.toml` (a local example configuration with placeholders) and extra
+> `.gitignore` entries for local config and secrets.
 
-Application Next.js (App Router, TypeScript) pour préparer des annonces de seconde main :
+![AI Marketplace Monitor](docs/AIMM_neutral.png)
 
-1. **Téléversement des photos** du produit (stockées dans **Vercel Blob**).
-2. **Analyse IA vision** (Google Gemini — gratuit — ou OpenAI) : description **minimaliste en français et en anglais** (le produit,
-   ses attributs clés et ses dimensions, sans texte marketing), plus titre, catégorie, état et prix indicatif.
-3. **Écran de vérification** : vous corrigez les deux descriptions, le prix, la catégorie, l'état, les attributs, et vous
-   **confirmez l'emplacement** (adresse, ville, code postal, position GPS facultative). L'annonce est enregistrée dans
-   **Postgres** (Neon / Vercel Postgres via Drizzle ORM).
-4. **Publication** :
-   - **(a)** connexion Facebook + publication automatique (texte FR/EN + photos) sur une **Page Facebook** que vous gérez,
-     via l'API Graph ;
-   - **(b)** assistant **« Copier vers Marketplace »** : boutons copier pour chaque champ (FR, EN, bilingue), ZIP des
-     photos, et ouverture de `facebook.com/marketplace/create/item`.
-5. **Rechercher un article** (`/recherches`) : vous décrivez vos besoins ; l'IA propose des mots-clés Marketplace
-   (FR/EN, synonymes, budget). Les recherches s'ouvrent autour de **votre géolocalisation** (rayon 40 km par défaut),
-   sans choisir une ville manuellement.
+<div align="center">
 
-## Rechercher un article
+[![PyPI - Version](https://img.shields.io/pypi/v/ai-marketplace-monitor.svg)](https://pypi.python.org/pypi/ai-marketplace-monitor)
+[![PyPI - Python Version](https://img.shields.io/pypi/pyversions/ai-marketplace-monitor.svg)](https://pypi.python.org/pypi/ai-marketplace-monitor)
+[![Tests](https://github.com/BoPeng/ai-marketplace-monitor/workflows/tests/badge.svg)](https://github.com/BoPeng/ai-marketplace-monitor/actions?workflow=tests)
+[![Codecov](https://codecov.io/gh/BoPeng/ai-marketplace-monitor/branch/main/graph/badge.svg)](https://codecov.io/gh/BoPeng/ai-marketplace-monitor)
+[![Read the Docs](https://readthedocs.org/projects/ai-marketplace-monitor/badge/)](https://ai-marketplace-monitor.readthedocs.io/)
+[![PyPI - License](https://img.shields.io/pypi/l/ai-marketplace-monitor.svg)](https://pypi.python.org/pypi/ai-marketplace-monitor)
 
-Facebook n'offre **aucune API publique de recherche Marketplace**, et le scraping (surtout depuis Vercel) est bloqué et
-contraire aux conditions d'utilisation : l'application **ne récupère ni ne stocke aucun résultat**. Seules les
-recherches sont enregistrées (table `saved_searches`).
+[![Black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
+[![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit&logoColor=white)](https://github.com/pre-commit/pre-commit)
+[![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](https://www.contributor-covenant.org/version/2/1/code_of_conduct/)
 
-- **Suggestions IA** : `POST /api/searches/suggest` avec `{ "specs": "…" }` → plusieurs mots-clés courts + prix min/max.
-- **Géolocalisation** : à l'ouverture des résultats, le navigateur demande votre position GPS. L'app choisit la ville
-  Marketplace configurée la plus proche et construit une URL avec `radius=40` (modifiable). Si la géoloc est refusée,
-  le lien générique laisse Facebook utiliser la position de votre compte Marketplace.
-- Forme d'URL :
+</div>
+
+An intelligent tool that monitors Facebook Marketplace listings using AI to help you find the best deals. Get instant notifications when items matching your criteria are posted, with AI-powered analysis of each listing.
+
+**📚 [Read the Full Documentation](https://ai-marketplace-monitor.readthedocs.io/)**
+
+aimm runs in a terminal or in its web UI, which starts with it:
+
+**Command line**: each search, the listings it skips or excludes, and the AI's verdict on each new listing
+
+![aimm searching in a terminal](docs/search_in_action.png)
+
+**Web UI**: the config editor, the Assistant chat that sets aimm up for you and answers questions about what it found, and the listings aimm evaluated with their AI ratings; it also shows the live log and aimm's browser when Facebook asks for a check (see [Web UI](docs/webui.md))
+
+![The aimm web UI](docs/webui_screenshot.png)
+
+Example notification from PushBullet:
 
 ```
-https://www.facebook.com/marketplace/<ville-proche>/search?query=<mot-clé>&minPrice=<min>&maxPrice=<max>&radius=40
+Found 1 new gopro from facebook
+[Great deal (5)] Go Pro hero 12
+$180, Houston, TX
+https://facebook.com/marketplace/item/1234567890
+AI: Great deal; A well-priced, well-maintained camera meets all search criteria, with extra battery and charger. Seller is reputable, rated 5.0 out of 5 by 37 buyers.
 ```
 
-Chaque carte s'ouvre dans un nouvel onglet, dans **votre session Facebook** (soyez connecté dans le navigateur).
-Villes de secours pour résoudre le GPS : Montréal (`montreal`), Québec (`quebec`), Laval, Gatineau, Longueuil,
-Sherbrooke, Trois-Rivières (`troisrivieres`), Saguenay, Lévis (`levis`). Liste configurable avec `MARKETPLACE_CITIES`
-(`Nom=slug,Nom=slug,…`).
+## What's New
 
-## Limite Facebook Marketplace (à lire)
+- **Seller reputation**: aimm evaluates each seller, from how long they have been on Facebook, their listings and sales, their rating and what buyers say in reviews, and the AI identifies unreliable and malicious sellers automatically: new accounts, dealers posing as private sellers, bait listings, no-shows. Its rating and notifications tell you why. See [Seller information](https://ai-marketplace-monitor.readthedocs.io/en/latest/configuration-guide.html#seller-information).
+- **Guided Facebook login**: aimm types your Facebook username and password, then waits for you to complete any CAPTCHA or security code before it searches. In Docker, the web UI shows a banner with an **Open browser** button. See [Run the Monitor](#run-the-monitor).
+- **AI-assisted configuration**: `aimm configure` guides users through AI services, marketplace searches, items, notifications, regions, translations, and monitor settings without hand-writing TOML.
+- **UnitySVC for AI and notifications**: Use one [UnitySVC](https://unitysvc.com/) key for almost arbitrary AI models and 100+ notification channels. See [AI Services](docs/README.md#ai-services) and [UnitySVC notification](docs/README.md#unitysvc-notification).
+- **Built-in Web UI**: Edit config, add AI backends, and monitor live logs from your browser — starts automatically with the monitor. See [Web UI documentation](docs/webui.md).
 
-- **Il n'existe aucune API publique pour créer une annonce Facebook Marketplace.** Les API Marketplace de Meta sont
-  réservées à des partenaires commerciaux (catalogues de concessionnaires auto, immobilier, boutiques Commerce), pas aux
-  particuliers. Aucune application tierce ne peut publier une annonce Marketplace à votre place.
-- **L'API Graph ne peut pas publier sur un profil personnel** (la permission `publish_actions` a été retirée en 2018).
-  Elle peut seulement publier sur une **Page** dont vous êtes administrateur ou éditeur.
-- L'application propose donc : la publication automatique sur une **Page**, et pour Marketplace une **publication
-  manuelle assistée** (copier-coller + ZIP des photos + lien direct vers le formulaire). Automatiser le formulaire
-  Marketplace (robot, extension qui remplit la page) violerait les conditions d'utilisation de Facebook et n'est pas
-  implémenté.
+**Table of Contents:**
 
-## Stack
+- [What's New](#whats-new)
+- [✨ Key Features](#-key-features)
+- [🚀 Quick Start](#-quick-start)
+- [💡 Example Usage](#-example-usage)
+- [📚 Documentation](#-documentation)
+- [🤝 Contributing](#-contributing)
+- [📜 License](#-license)
+- [💬 Support](#-support)
+- [🙏 Credits](#-credits)
 
-| Élément | Choix |
-| --- | --- |
-| Framework | Next.js 16 (App Router, Route Handlers, `proxy.ts`), React 19, Tailwind CSS 4 |
-| Base de données | Postgres (Neon / Vercel Postgres) via Drizzle ORM + driver `postgres` |
-| Fichiers | Vercel Blob (téléversement direct navigateur → Blob, sans limite de 4,5 Mo des fonctions) |
-| IA | SDK `openai`, Chat Completions + vision + sortie JSON stricte (`json_schema`), vers OpenAI ou l'endpoint compatible OpenAI de Gemini |
-| Facebook | OAuth « Facebook Login » + API Graph (`/me/accounts`, `/{page}/photos`, `/{page}/feed`) |
+## ✨ Key Features
 
-## Démarrage local
+🔍 **Smart Search**
 
-Prérequis : Node.js ≥ 20.9 et une base Postgres (une base Neon gratuite ou un Postgres local).
+- Search multiple products using keywords
+- Filter by price and location
+- Exclude irrelevant results and spammers
+- Support for different Facebook Marketplace layouts
+
+🤖 **AI-Powered**
+
+- Intelligent listing evaluation
+- Smart recommendations
+- AI-assisted configuration editing with `aimm configure` and the Web UI Assistant
+- Almost arbitrary AI models through [UnitySVC](https://unitysvc.com/), plus OpenAI, Anthropic, DeepSeek, Gemini, and Ollama
+- Self-hosted model option through Ollama
+
+📱 **Notifications**
+
+- 100+ notification channels through [UnitySVC](https://unitysvc.com/)
+- PushBullet, PushOver, Telegram, and Ntfy notifications
+- HTML email notifications with images
+- Customizable notification levels
+- Repeated notification options
+- Optional daily digest (`digest_at`) of searches, matches and rejected listings: the full digest by email, a short summary on push channels
+
+🖥️ **Web UI**
+
+- Built-in config editor with TOML syntax highlighting
+- Live log streaming and filtering
+- A **Listings** table of every listing aimm evaluated, with its AI rating and why it was notified, rejected, or excluded
+- Add, edit, and delete config sections from your browser
+- No password required on localhost
+
+🌎 **Location Support**
+
+- Multi-city search
+- Pre-defined regions (USA, Canada, etc.)
+- Customizable search radius
+- Flexible seller location filtering
+
+## 🚀 Quick Start
+
+> **⚠️ Legal Notice**: Facebook's EULA prohibits automated data collection without authorization. This tool was developed for personal, hobbyist use only. You are solely responsible for ensuring compliance with platform terms and applicable laws.
+
+### Installation
+
+> **Requires Python 3.10 or higher.** Check your version with `python --version`. If your system default is older, use `pip3.10` (or `pip3.11`, `pip3.12`, etc.) instead of `pip`, or create a virtual environment with the correct version.
 
 ```bash
-npm install
-cp .env.example .env.local      # puis remplissez les valeurs
-npm run db:migrate              # crée les tables listings et saved_searches
-npm run dev                     # http://localhost:3000
+pip install ai-marketplace-monitor
+playwright install
 ```
 
-Sans `BLOB_READ_WRITE_TOKEN`, les photos sont enregistrées dans `.uploads/` (mode développement uniquement).
-Sans clé d'IA, mettez `AI_MOCK=1` pour obtenir une analyse fictive et tester le parcours complet.
+### Configure with AI
 
-Postgres local rapide (Docker) :
+Most users do not need to write a configuration file by hand. Set one AI provider
+key, then let `aimm configure` create or update `~/.ai-marketplace-monitor/config.toml`
+through a guided conversation:
 
 ```bash
-docker run -d --name pg -e POSTGRES_PASSWORD=app -e POSTGRES_USER=app -e POSTGRES_DB=marketplace -p 5432:5432 postgres:16
-# DATABASE_URL=postgres://app:app@localhost:5432/marketplace
+export OPENAI_API_KEY='your_openai_key'
+# or: export ANTHROPIC_API_KEY='your_anthropic_key'
+# or: export UNITYSVC_API_KEY='your_unitysvc_key'
+
+# aimm searches only while logged in to Facebook
+export FACEBOOK_USERNAME='you@example.com'
+export FACEBOOK_PASSWORD='your_facebook_password'
+
+aimm configure
 ```
 
-Scripts utiles : `npm run build`, `npm run start`, `npm run lint`, `npm run typecheck`, `npm run db:generate`
-(après modification de `src/db/schema.ts`), `npm run db:migrate`, `npm run db:studio`.
+aimm reads your Facebook username and password from `FACEBOOK_USERNAME` and
+`FACEBOOK_PASSWORD` (or from `username` and `password` in
+`[marketplace.facebook]`). They are required: aimm does not search without
+logging in.
 
-## Variables d'environnement
+`aimm configure` checks or creates the AI setup first, then asks what you want to
+configure: marketplace searches, items to watch, notifications, regions,
+translations, or monitor settings. It explains proposed changes and asks before
+writing them.
 
-| Variable | Obligatoire | Rôle |
-| --- | --- | --- |
-| `DATABASE_URL` | oui | Chaîne Postgres (poolée). `POSTGRES_URL` est aussi acceptée. |
-| `DATABASE_URL_UNPOOLED` | recommandé | Connexion directe pour les migrations (fournie par l'intégration Neon). |
-| `BLOB_READ_WRITE_TOKEN` | oui en prod | Jeton Vercel Blob (défini automatiquement en connectant un Blob store). |
-| `GEMINI_API_KEY` | une des deux clés (sauf `AI_MOCK=1`) | Clé Google Gemini **gratuite** : [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Utilisée si `OPENAI_API_KEY` est absente. `GOOGLE_API_KEY` est aussi acceptée. |
-| `GEMINI_MODEL` | non | Défaut `gemini-3.5-flash-lite` (palier gratuit). |
-| `OPENAI_API_KEY` | une des deux clés (sauf `AI_MOCK=1`) | Clé API OpenAI (payante). Prioritaire si les deux clés sont définies. |
-| `OPENAI_MODEL` | non | Modèle vision, défaut `gpt-4o-mini`. |
-| `OPENAI_BASE_URL` | non | Pour un fournisseur compatible OpenAI. |
-| `AI_MOCK` | non | `1` = analyse fictive, pour les tests. |
-| `FACEBOOK_APP_ID` / `FACEBOOK_APP_SECRET` | pour (a) | Identifiants de l'app Meta. |
-| `FACEBOOK_GRAPH_VERSION` | non | Défaut `v23.0`. |
-| `APP_URL` | recommandé en prod | URL publique (ex. `https://votre-app.vercel.app`), utilisée pour l'URI de redirection OAuth. |
-| `SESSION_SECRET` | pour (a) | ≥ 32 caractères ; chiffre (AES-256-GCM) le cookie contenant le jeton Facebook. `openssl rand -base64 32` |
-| `APP_PASSWORD` | fortement recommandé en prod | Protège toute l'app par HTTP Basic (n'importe quel identifiant + ce mot de passe). L'app n'a pas de comptes utilisateurs : sans ce mot de passe, quiconque connaît l'URL peut voir et modifier les annonces. |
-| `DEFAULT_CURRENCY` | non | Défaut `CAD`. |
-| `MARKETPLACE_CITIES` | non | Villes de « Rechercher un article », `Nom=slug` séparés par des virgules. Défaut : 9 principales villes du Québec. |
+You can also jump directly to one section:
 
-## Déploiement sur Vercel
-
-1. **Créer un dépôt GitHub** et y pousser ce dossier :
-   ```bash
-   git init && git add -A && git commit -m "Initial commit"
-   git remote add origin git@github.com:<vous>/marketplace-app.git
-   git push -u origin main
-   ```
-2. **Créer le projet Vercel** : vercel.com → *Add New… → Project* → importer le dépôt (framework détecté : Next.js).
-3. **Base de données** : onglet *Storage* du projet → *Create Database* → **Neon (Postgres)** → connecter au projet.
-   `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `POSTGRES_URL`… sont ajoutées automatiquement.
-4. **Blob** : *Storage* → *Create* → **Blob** → connecter au projet (ajoute `BLOB_READ_WRITE_TOKEN`). Le store doit
-   autoriser l'accès **public** (les photos sont lues par OpenAI et Facebook via leur URL ; Gemini les reçoit en base64), et être connecté à
-   l'environnement **Production** (et Preview si besoin). Un préfixe personnalisé (`<PRÉFIXE>_READ_WRITE_TOKEN`) est
-   détecté automatiquement, de même qu'un store exposant seulement `BLOB_STORE_ID` (authentification OIDC Vercel).
-5. **Variables** : *Settings → Environment Variables* : `GEMINI_API_KEY` (ou `OPENAI_API_KEY`), `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`,
-   `SESSION_SECRET`, `APP_URL`, `APP_PASSWORD`.
-6. **Migrations** : automatiques. `npm run build` exécute d'abord `scripts/migrate.mjs`, qui applique les migrations
-   de `drizzle/` via `DATABASE_URL_UNPOOLED` (à défaut `DATABASE_URL`). Sans URL de base, l'étape est ignorée et le
-   build continue ; une base configurée mais injoignable fait échouer le build. `SKIP_DB_MIGRATIONS=1` désactive l'étape.
-7. **Déployer** (*Deployments → Redeploy*, ou tout simplement un `git push`).
-8. **Vérifier** : ouvrir `/api/health`, qui indique quels services ce déploiement voit (base, table `listings`, Blob et
-   nom de la variable utilisée, fournisseur et modèle d'IA, Facebook, `SESSION_SECRET`), sans jamais afficher de valeur secrète.
-
-L'analyse IA et la publication Facebook peuvent prendre plusieurs secondes : ces routes déclarent `maxDuration = 60`.
-
-## Créer l'app Facebook (pour la publication sur une Page)
-
-1. Avoir (ou créer) une **Page Facebook** dont vous êtes administrateur.
-2. [developers.facebook.com](https://developers.facebook.com/apps) → *Create App* → cas d'usage
-   **« Gérer tout ce qui concerne votre Page »** (ou type *Business*). Notez l'**App ID** et l'**App Secret**
-   (*App settings → Basic*).
-3. Ajouter le produit **Facebook Login** → *Settings* → *Valid OAuth Redirect URIs* :
-   - `https://votre-app.vercel.app/api/facebook/callback`
-   - `http://localhost:3000/api/facebook/callback` (développement ; localhost est accepté en mode développement)
-4. *App settings → Basic* : renseigner *App Domains* (`votre-app.vercel.app`), une URL de politique de
-   confidentialité et une catégorie.
-5. Permissions demandées par l'app : `pages_show_list`, `pages_manage_posts`, `pages_read_engagement`.
-   - **En mode Développement**, elles fonctionnent sans examen pour les comptes ayant un rôle dans l'app
-     (administrateur, développeur, testeur). C'est suffisant pour un usage personnel.
-   - Pour d'autres utilisateurs, passer l'app en mode **Live** après l'**App Review** de ces permissions (et la
-     vérification d'entreprise si Meta la demande).
-6. Dans l'app : *Publier* → **Se connecter avec Facebook** → autoriser l'accès à la Page → choisir la Page → **Publier
-   sur la Page**. Les photos sont envoyées comme photos non publiées, puis rattachées à une seule publication.
-
-Le jeton utilisateur longue durée (~60 jours) est conservé uniquement dans un cookie `httpOnly` chiffré, jamais en base.
-
-## Structure
-
+```bash
+aimm configure ai
+aimm configure marketplace
+aimm configure item.gopro
 ```
-src/
-  app/
-    page.tsx                         liste des annonces
-    listings/new/                    téléversement + lancement de l'analyse
-    listings/[id]/                   écran de vérification / modification
-    listings/[id]/publish/           Page Facebook + assistant Marketplace
-    recherches/[resultats/]          articles recherchés + liens de recherche Marketplace
-    api/blob/upload                  jetons de téléversement Vercel Blob
-    api/upload-local, api/uploads    stockage local (dev sans Blob)
-    api/health                       diagnostic de configuration (sans secrets)
-    api/listings[/id][/analyze|/facebook|/photos-zip]
-    api/searches[/id]                CRUD des recherches enregistrées
-    api/facebook/{login,callback,logout,pages}
-  db/schema.ts                       schéma Drizzle (tables listings, saved_searches)
-  lib/marketplace-search.ts          villes + construction des URL de recherche Marketplace
-  lib/ai.ts                          prompt + schéma JSON de l'analyse vision
-  lib/facebook.ts                    OAuth + API Graph
-  lib/listing-text.ts                composition des textes FR/EN
-  proxy.ts                           protection facultative par mot de passe
-drizzle/                             migrations SQL
+
+Here is a real session that adds an item. `aimm configure` starts with a summary of what is
+already configured and what is still missing, drafts the item from one plain-language request,
+and shows the change before writing it:
+
+```text
+$ aimm configure
+Using [ai.anthropic].
+Thinking...
+AIMM: Hi! You have two AI services (Anthropic, and UnitySVC with qwen3.7-flash), a Facebook
+Marketplace search around Houston, and notifications to you (user "me") via UnitySVC. The one thing
+still missing is an item to search for, so aimm can't monitor anything yet. Want to start by adding
+one?
+
+You can say things like "I want to add an item" (e.g. "watch for a GoPro under $200"), "update my
+marketplace settings", or "what can I configure?".
+You: I want to watch for an action camera: a GoPro Hero 9 or newer, a DJI Osmo Action 3 or newer,
+or an Insta360 X3, X4 or Ace Pro. Used is fine if it works, with no water damage and no scratched
+lens. Preferably under $250. Same Houston area, check every 30 minutes.
+Thinking...
+Thinking...
+Thinking...
+Thinking...
+New item "action_camera": GoPro Hero 9+, DJI Osmo Action 3+, Insta360 X3/X4/Ace Pro; used OK if
+working, no water damage or scratched lens; max $250; checked every 30 minutes; Houston area (20
+miles) from your existing marketplace.
+
+ [item.action_camera]
+ request = "Watch for an action camera (GoPro Hero 9+, DJI Osmo Action 3+, Insta360 X3/X4/Ace Pro),
+ used OK if working, no water damage or scratched lens, preferably under $250, in the Houston area,
+ checked every 30 minutes."
+ search_phrases = ["gopro hero", "dji osmo action", "insta360 x3", "insta360 x4", "insta360 ace pro",
+ "action camera"]
+ description = "Action camera: GoPro Hero 9 or newer, DJI Osmo Action 3 or newer, or Insta360 X3,
+ X4 or Ace Pro. Used is fine if it works. No water damage and no scratched lens."
+ keywords = ["gopro", "go pro", "dji", "osmo", "insta360"]
+ max_price = "250"
+ search_interval = "30m"
+
+ (a diff of ~/.ai-marketplace-monitor/config.toml follows)
+
+Write these changes? [Y/n] y
+Saved ~/.ai-marketplace-monitor/config.toml.
+Thinking...
+AIMM: I've saved the action camera item. It covers GoPro Hero 9+, DJI Osmo Action 3+ and Insta360
+X3/X4/Ace Pro. It accepts used cameras that work, with no water damage or scratched lens. The price
+limit is $250, and it's checked every 30 minutes in your Houston area (20 miles). I set the price as
+a hard limit. I can't make it a soft preference.
+
+Is there anything else you'd like to change?
+You: No, that's all. Thanks.
+Thinking...
+AIMM: All done. Enjoy the hunt!
+Your configuration is saved, but nothing is searching yet: run `aimm run` to start monitoring (a
+monitor that is already running picks up the change on its own).
 ```
+
+### Run the Monitor
+
+```bash
+aimm
+```
+
+What happens next:
+
+1. aimm opens a browser window, goes to Facebook, and types your username and
+   password.
+2. If Facebook asks for a CAPTCHA or a security code, complete it in that
+   window. aimm waits as long as it takes (the web UI shows a "waiting for
+   Facebook login" banner) and reminds you in the log every few minutes.
+   If Facebook keeps asking for CAPTCHAs, turn on two-factor authentication
+   for your Facebook account, so that you confirm the login on your phone
+   instead (see [Troubleshooting](docs/troubleshooting.rst)).
+3. Once you are logged in, aimm searches Facebook Marketplace and notifies you
+   of matching items. If Facebook logs it out later, it waits for you the same
+   way.
+4. aimm saves the Facebook session, so the next time it starts it is still
+   logged in, without a new login, CAPTCHA or security code.
+
+A web UI also starts automatically at [http://127.0.0.1:8467](http://127.0.0.1:8467) for editing config and monitoring logs — see [Web UI Guide](docs/webui.md). `aimm` is the same as `aimm run`; `ai-marketplace-monitor` provides the same interface.
+
+**You never need to restart aimm to change your configuration.** Save the config file, in the web UI, with `aimm configure` or in any editor, and the running monitor picks up the change on its own: after the current search it reloads the configuration and searches all items with it. The **⏸** button in the web UI stops the monitor only when you need its browser to yourself, and **▶** starts it again.
+
+aimm always shows its browser, because Facebook may ask you to complete a CAPTCHA or a security code. To run aimm on a server, a NAS or another machine without a screen, use the [Docker image](#run-with-docker): it has a virtual display, and the web UI shows you its browser when you need it.
+
+### Run with Docker
+
+A prebuilt image on GitHub Container Registry runs aimm on a server, a NAS or macOS. It has a virtual display, and the web UI shows you its browser when Facebook asks for a CAPTCHA or a security code.
+
+```bash
+docker run -d --name aimm \
+  -p 8467:8467 \
+  -v "$HOME/.ai-marketplace-monitor:/data" \
+  -e FACEBOOK_USERNAME -e FACEBOOK_PASSWORD \
+  -e UNITYSVC_API_KEY \
+  --restart unless-stopped \
+  ghcr.io/bopeng/ai-marketplace-monitor:latest
+```
+
+`UNITYSVC_API_KEY` needs a [UnitySVC](https://unitysvc.com/) account and an API key you create there. In the default configuration, that one key covers any AI engine (OpenAI, Anthropic and more, as UnitySVC platform services or with your own provider keys saved in UnitySVC) and email and phone notifications; see [AI Services](docs/README.md#ai-services) and [UnitySVC notification](docs/README.md#unitysvc-notification).
+
+Then open [http://localhost:8467](http://localhost:8467) and sign in with your Facebook username and password, the values of `FACEBOOK_USERNAME` and `FACEBOOK_PASSWORD`. If Facebook asks for a check, click **Open browser** in the banner of the web UI and complete it there; searches start once you are logged in.
+
+The [Docker installation guide](https://ai-marketplace-monitor.readthedocs.io/en/latest/installation.html#docker) ([source](docs/docker-installation.md)) covers the ways to run the image, from the container engine itself to NAS and home-server systems:
+
+- [Docker](https://ai-marketplace-monitor.readthedocs.io/en/latest/installation.html#quick-start-with-docker-run), the container engine: `docker run`, as above, starts the container from the command line.
+- [Docker Compose](https://ai-marketplace-monitor.readthedocs.io/en/latest/installation.html#set-up-with-docker-compose), Docker's tool for declarative configuration: the container is described in `docker-compose.yml`, with its settings in a `.env` file (both in [`docker-compose/`](docker-compose/)), and `docker compose up -d` creates it the same way every time.
+- [Portainer](https://ai-marketplace-monitor.readthedocs.io/en/latest/installation.html#portainer), a web interface for managing Docker containers and Compose stacks: point its **App Templates** at a community template list that includes aimm, and deploy aimm from there.
+- [Synology](https://ai-marketplace-monitor.readthedocs.io/en/latest/installation.html#synology-container-manager-dsm-7-2-or-later) and [QNAP](https://ai-marketplace-monitor.readthedocs.io/en/latest/installation.html#qnap-container-station-3) NAS run containers in their own apps, Container Manager and Container Station, so aimm runs on your NAS around the clock with the same Compose file.
+- [Unraid](https://ai-marketplace-monitor.readthedocs.io/en/latest/installation.html#unraid): add aimm's template, then create the container from it under **Docker › Add Container**.
+- [TrueNAS SCALE](https://ai-marketplace-monitor.readthedocs.io/en/latest/installation.html#truenas-scale-community-edition-24-10-or-later): add aimm as a custom app with **Install via YAML** and our configuration file, [`deploy/truenas/install-via-yaml.yaml`](deploy/truenas/install-via-yaml.yaml).
+- [CasaOS and ZimaOS](https://ai-marketplace-monitor.readthedocs.io/en/latest/installation.html#casaos-and-zimaos): import aimm's template with **Custom Install**.
+- [Cosmos](https://ai-marketplace-monitor.readthedocs.io/en/latest/installation.html#cosmos): import aimm's template under **ServApps**.
+
+The guide also covers running behind a [reverse proxy](https://ai-marketplace-monitor.readthedocs.io/en/latest/installation.html#behind-a-reverse-proxy), [updates](https://ai-marketplace-monitor.readthedocs.io/en/latest/installation.html#update), and running aimm commands in the container.
+
+## 💡 Example Usage
+
+These are examples of configuration sections that `aimm configure` can create or
+update for you. Advanced users can still edit the TOML file directly.
+
+**Find GoPro cameras under $300:**
+
+```toml
+[item.gopro]
+search_phrases = 'Go Pro Hero'
+keywords = "('Go Pro' OR gopro) AND (11 OR 12 OR 13)"
+min_price = 100
+max_price = 300
+```
+
+**Search nationwide with shipping:**
+
+```toml
+[item.rare_item]
+search_phrases = 'vintage collectible'
+search_region = 'usa'
+delivery_method = 'shipping'
+seller_locations = []
+```
+
+**AI-powered filtering:**
+
+```toml
+[ai.openai]
+api_key = 'your_openai_key'
+
+[item.camera]
+description = '''High-quality DSLR camera in good condition.
+Exclude listings with water damage or missing parts.'''
+rating = 5  # Only notify for great deals (default: 4+)
+```
+
+**Alerts on your phone and by email, plus a daily digest:**
+
+```toml
+[user.me]
+email = 'me@gmail.com'
+notify_with = ['unitysvc', 'gmail']
+# every morning at 8: a summary of everything aimm did in the last 24 hours,
+# in full by email and as a short message on your phone
+digest_at = '08:00'
+
+[notification.unitysvc]
+unitysvc_api_key = '${UNITYSVC_API_KEY}'
+
+[notification.gmail]
+smtp_password = '${GMAIL_APP_PASSWORD}'
+```
+
+## 📚 Documentation
+
+For detailed information on setup and advanced features, see the comprehensive documentation:
+
+- **[📖 Full Documentation](https://ai-marketplace-monitor.readthedocs.io/)** - Complete guide and reference
+- **[🚀 Quick Start Guide](https://ai-marketplace-monitor.readthedocs.io/en/latest/quickstart.html)** - Get up and running in 10 minutes
+- **[🔍 Features Overview](https://ai-marketplace-monitor.readthedocs.io/en/latest/features.html)** - Complete feature list
+- **[📱 Usage Guide](https://ai-marketplace-monitor.readthedocs.io/en/latest/usage.html)** - Command-line options and tips
+- **[🔧 Configuration Guide](https://ai-marketplace-monitor.readthedocs.io/en/latest/configuration-guide.html)** - Notifications, AI prompts, multi-location search
+- **[⚙️ Configuration Reference](https://ai-marketplace-monitor.readthedocs.io/en/latest/configuration.html)** - Complete configuration reference
+- **[🖥️ Web UI Guide](docs/webui.md)** - Built-in web interface for config editing and monitoring
+
+### Key Topics Covered in Documentation
+
+**Notification Setup:**
+
+- UnitySVC notification catalog with 100+ channels, plus Email (SMTP), PushBullet, PushOver, Telegram, and Ntfy
+- Multi-user configurations
+- HTML email templates
+
+**AI Integration:**
+
+- AI-assisted configuration editing with `aimm configure`
+- UnitySVC access to almost arbitrary AI models, plus OpenAI, DeepSeek, Gemini, Anthropic, and Ollama setup
+- Custom prompt configuration
+- Rating thresholds and filtering
+
+**Advanced Search:**
+
+- Multi-city and region search
+- Currency conversion
+- Keyword filtering with Boolean logic
+- Searching through a proxy
+
+**Configuration:**
+
+- TOML file structure
+- Environment variables
+- Multiple marketplace support
+- Language/translation support
+
+## 🤝 Contributing
+
+Contributions are welcome! Here are some ways you can contribute:
+
+- 🐛 Report bugs and issues
+- 💡 Suggest new features
+- 🔧 Submit pull requests
+- 📚 Improve documentation
+- 🏪 Add support for new marketplaces
+- 🌍 Add support for new regions and languages
+- 🤖 Add support for new AI providers
+- 📱 Add new notification methods
+
+Please read our [Contributing Guidelines](https://ai-marketplace-monitor.readthedocs.io/en/latest/contributing.html) before submitting a Pull Request.
+
+## 📜 License
+
+This project is licensed under the **Affero General Public License (AGPL)**. For the full terms and conditions, please refer to the official [GNU AGPL v3](https://www.gnu.org/licenses/agpl-3.0.en.html).
+
+## 💬 Support
+
+We provide multiple ways to access support and contribute to AI Marketplace Monitor:
+
+- 💬 [Discord](https://discord.gg/2GJhstD7av) - Ask questions, share your searches, and hear about new releases (no GitHub account needed)
+- 📖 [Documentation](https://ai-marketplace-monitor.readthedocs.io/) - Comprehensive guides and instructions
+- 🤝 [Discussions](https://github.com/BoPeng/ai-marketplace-monitor/discussions) - Community support and ideas
+- 🐛 [Issues](https://github.com/BoPeng/ai-marketplace-monitor/issues) - Bug reports and feature requests
+- 💖 [Become a sponsor](https://github.com/sponsors/BoPeng) - Support development
+- 💰 [Donate via PayPal](https://www.paypal.com/donate/?hosted_button_id=3WT5JPQ2793BN) - Alternative donation method
+
+**Important Note:** Due to time constraints, priority support is provided to sponsors and donors. For general questions, please join us on [Discord](https://discord.gg/2GJhstD7av) or use GitHub Discussions; report bugs as GitHub Issues.
+
+## 🙏 Credits
+
+- Some of the code was copied from [facebook-marketplace-scraper](https://github.com/passivebot/facebook-marketplace-scraper).
+- Region definitions were copied from [facebook-marketplace-nationwide](https://github.com/gmoz22/facebook-marketplace-nationwide/), which is released under an MIT license as of Jan 2025.
+- This package was created with [Cookiecutter](https://github.com/cookiecutter/cookiecutter) and the [cookiecutter-modern-pypackage](https://github.com/fedejaure/cookiecutter-modern-pypackage) project template.

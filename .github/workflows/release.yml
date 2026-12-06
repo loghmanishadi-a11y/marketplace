@@ -1,0 +1,32 @@
+name: release
+
+on:
+  release:
+    types: [created]
+
+permissions:
+  id-token: write
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7.0.0
+        with:
+          python-version: 3.12
+
+      - name: Install system deps
+        shell: bash
+        run: |
+          pip install uv
+
+      - name: Build package
+        run: |
+          uv build
+
+      - name: Publish package on PyPI
+        uses: pypa/gh-action-pypi-publish@v1.14.2
