@@ -1,10 +1,14 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { SavedSearch } from "@/db/schema";
-import { describeSearch, RADIUS_OPTIONS_KM, type MarketplaceCity } from "@/lib/marketplace-search";
+import {
+  describeSearch,
+  marketplaceSearchUrl,
+  RADIUS_OPTIONS_KM,
+  searchLinks,
+  type MarketplaceCity,
+} from "@/lib/marketplace-search";
 
 type SerializedSearch = Omit<SavedSearch, "createdAt"> & { createdAt: string };
 
@@ -33,7 +37,6 @@ export function SearchManager({
   initialSearches: SerializedSearch[];
   cities: MarketplaceCity[];
 }) {
-  const router = useRouter();
   const [searches, setSearches] = useState(initialSearches);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
@@ -111,9 +114,16 @@ export function SearchManager({
     setSelected(allSelected ? new Set() : new Set(searches.map((s) => s.id)));
   }
 
-  function openResults() {
-    const ids = searches.filter((s) => selected.has(s.id)).map((s) => s.id);
-    if (ids.length) router.push(`/recherches/resultats?ids=${ids.join(",")}`);
+  // Searches without a city open Facebook around the user's own Marketplace location.
+  function primaryUrl(s: SerializedSearch) {
+    return marketplaceSearchUrl(s, s.city);
+  }
+
+  function openSelected() {
+    // Must run synchronously inside the click handler, or browsers block every window.
+    for (const s of searches) {
+      if (selected.has(s.id)) window.open(primaryUrl(s), "_blank", "noopener,noreferrer");
+    }
   }
 
   return (
@@ -217,8 +227,8 @@ export function SearchManager({
                 <input type="checkbox" checked={allSelected} onChange={toggleAll} />
                 Tout sélectionner
               </label>
-              <button type="button" className="btn-fb" disabled={selected.size === 0} onClick={openResults}>
-                Voir les résultats ({selected.size})
+              <button type="button" className="btn-fb" disabled={selected.size === 0} onClick={openSelected}>
+                Ouvrir sur Facebook ({selected.size}) ↗
               </button>
             </div>
           )}
@@ -230,17 +240,41 @@ export function SearchManager({
           <ul className="divide-y divide-zinc-100">
             {searches.map((s) => (
               <li key={s.id} className="flex flex-wrap items-center gap-3 py-3">
-                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
-                  <input type="checkbox" checked={selected.has(s.id)} onChange={() => toggle(s.id)} />
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <input
+                    type="checkbox"
+                    aria-label={`Sélectionner « ${s.keyword} »`}
+                    checked={selected.has(s.id)}
+                    onChange={() => toggle(s.id)}
+                  />
                   <span className="min-w-0">
-                    <span className="block truncate font-medium">{s.keyword}</span>
+                    <a
+                      href={primaryUrl(s)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block truncate font-medium text-[#1877F2] hover:underline"
+                    >
+                      {s.keyword} ↗
+                    </a>
                     <span className="block text-xs text-zinc-500">{describeSearch(s, cities)}</span>
+                    {!s.city && (
+                      <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                        {searchLinks(s, cities).map((l) => (
+                          <a
+                            key={l.url}
+                            href={l.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-zinc-600 underline hover:text-[#1877F2]"
+                          >
+                            {l.label}
+                          </a>
+                        ))}
+                      </span>
+                    )}
                   </span>
-                </label>
+                </div>
                 <div className="flex gap-2">
-                  <Link href={`/recherches/resultats?ids=${s.id}`} className="btn-secondary py-1.5">
-                    Résultats
-                  </Link>
                   <button
                     type="button"
                     className="btn-secondary py-1.5"

@@ -1,8 +1,8 @@
 import "server-only";
-import { desc, eq, inArray } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { savedSearches, type SavedSearch } from "@/db/schema";
+import { savedSearches } from "@/db/schema";
 import { parseCities } from "./marketplace-search";
 
 export function getCities() {
@@ -33,16 +33,6 @@ export type SearchInput = z.output<typeof searchInputSchema>;
 
 export async function listSearches() {
   return getDb().select().from(savedSearches).orderBy(desc(savedSearches.createdAt));
-}
-
-export async function getSearchesByIds(ids: string[]): Promise<SavedSearch[]> {
-  const valid = ids.filter((id) => z.uuid().safeParse(id).success);
-  if (!valid.length) return [];
-  return getDb()
-    .select()
-    .from(savedSearches)
-    .where(inArray(savedSearches.id, valid))
-    .orderBy(desc(savedSearches.createdAt));
 }
 
 export async function createSearch(input: SearchInput) {

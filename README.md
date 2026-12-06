@@ -14,24 +14,25 @@ Application Next.js (App Router, TypeScript) pour préparer des annonces de seco
    - **(b)** assistant **« Copier vers Marketplace »** : boutons copier pour chaque champ (FR, EN, bilingue), ZIP des
      photos, et ouverture de `facebook.com/marketplace/create/item`.
 5. **Rechercher un article** (`/recherches`) : vous enregistrez les articles recherchés (mot-clé, prix min/max, ville et
-   rayon facultatifs), vous cochez ceux à consulter, et l'app génère les liens de recherche Facebook Marketplace pour
-   les principales villes du Québec.
+   rayon facultatifs) ; un clic sur une recherche ouvre directement la recherche Facebook Marketplace correspondante,
+   avec un lien par ville principale du Québec.
 
 ## Rechercher un article
 
 Facebook n'offre **aucune API publique de recherche Marketplace**, et le scraping (surtout depuis Vercel) est bloqué et
 contraire aux conditions d'utilisation : l'application **ne récupère ni ne stocke aucun résultat**. Seules les
-recherches sont enregistrées (table `saved_searches`). Pour chaque recherche sélectionnée, elle construit des URL de la
-forme :
+recherches sont enregistrées (table `saved_searches`). Pour chaque recherche, elle construit des URL de la forme :
 
 ```
 https://www.facebook.com/marketplace/<ville>/search?query=<mot-clé>&minPrice=<min>&maxPrice=<max>&radius=<km>
 ```
 
-Chaque carte s'ouvre dans un nouvel onglet, dans **votre session Facebook** (soyez connecté dans le navigateur).
-« Ouvrir toutes » ouvre un onglet par ville (autorisez les pop-up pour le site si un seul s'ouvre).
+Un clic sur une recherche de la liste ouvre directement la recherche Facebook Marketplace dans un nouvel onglet, dans
+**votre session Facebook** (soyez connecté dans le navigateur). « Ouvrir sur Facebook » ouvre un onglet par recherche
+cochée (autorisez les pop-up pour le site si un seul s'ouvre).
 
-- Sans ville, une recherche couvre toutes les villes configurées ; avec une ville, seule celle-ci.
+- Avec une ville, le clic ouvre la recherche dans cette ville. Sans ville, il ouvre la recherche autour de votre
+  position Marketplace, et un lien par ville configurée est affiché sous la recherche.
 - Villes par défaut : Montréal (`montreal`), Québec (`quebec`), Laval, Gatineau, Longueuil, Sherbrooke, Trois-Rivières
   (`troisrivieres`), Saguenay, Lévis (`levis`). Les slugs suivent la convention Facebook (minuscules, sans accents,
   espaces ni tirets). Facebook redirige toute visite non connectée vers la page de connexion : les slugs ne peuvent pas
@@ -163,7 +164,7 @@ src/
     listings/new/                    téléversement + lancement de l'analyse
     listings/[id]/                   écran de vérification / modification
     listings/[id]/publish/           Page Facebook + assistant Marketplace
-    recherches/[resultats/]          articles recherchés + liens de recherche Marketplace
+    recherches/                      articles recherchés + liens de recherche Marketplace
     api/blob/upload                  jetons de téléversement Vercel Blob
     api/upload-local, api/uploads    stockage local (dev sans Blob)
     api/health                       diagnostic de configuration (sans secrets)
