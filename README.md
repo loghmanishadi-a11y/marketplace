@@ -13,32 +13,30 @@ Application Next.js (App Router, TypeScript) pour préparer des annonces de seco
      via l'API Graph ;
    - **(b)** assistant **« Copier vers Marketplace »** : boutons copier pour chaque champ (FR, EN, bilingue), ZIP des
      photos, et ouverture de `facebook.com/marketplace/create/item`.
-5. **Rechercher un article** (`/recherches`) : vous enregistrez les articles recherchés (mot-clé, prix min/max, ville et
-   rayon facultatifs), vous cochez ceux à consulter, et l'app génère les liens de recherche Facebook Marketplace pour
-   les principales villes du Québec.
+5. **Rechercher un article** (`/recherches`) : vous décrivez vos besoins ; l'IA propose des mots-clés Marketplace
+   (FR/EN, synonymes, budget). Les recherches s'ouvrent autour de **votre géolocalisation** (rayon 40 km par défaut),
+   sans choisir une ville manuellement.
 
 ## Rechercher un article
 
 Facebook n'offre **aucune API publique de recherche Marketplace**, et le scraping (surtout depuis Vercel) est bloqué et
 contraire aux conditions d'utilisation : l'application **ne récupère ni ne stocke aucun résultat**. Seules les
-recherches sont enregistrées (table `saved_searches`). Pour chaque recherche sélectionnée, elle construit des URL de la
-forme :
+recherches sont enregistrées (table `saved_searches`).
+
+- **Suggestions IA** : `POST /api/searches/suggest` avec `{ "specs": "…" }` → plusieurs mots-clés courts + prix min/max.
+- **Géolocalisation** : à l'ouverture des résultats, le navigateur demande votre position GPS. L'app choisit la ville
+  Marketplace configurée la plus proche et construit une URL avec `radius=40` (modifiable). Si la géoloc est refusée,
+  le lien générique laisse Facebook utiliser la position de votre compte Marketplace.
+- Forme d'URL :
 
 ```
-https://www.facebook.com/marketplace/<ville>/search?query=<mot-clé>&minPrice=<min>&maxPrice=<max>&radius=<km>
+https://www.facebook.com/marketplace/<ville-proche>/search?query=<mot-clé>&minPrice=<min>&maxPrice=<max>&radius=40
 ```
 
 Chaque carte s'ouvre dans un nouvel onglet, dans **votre session Facebook** (soyez connecté dans le navigateur).
-« Ouvrir toutes » ouvre un onglet par ville (autorisez les pop-up pour le site si un seul s'ouvre).
-
-- Sans ville, une recherche couvre toutes les villes configurées ; avec une ville, seule celle-ci.
-- Villes par défaut : Montréal (`montreal`), Québec (`quebec`), Laval, Gatineau, Longueuil, Sherbrooke, Trois-Rivières
-  (`troisrivieres`), Saguenay, Lévis (`levis`). Les slugs suivent la convention Facebook (minuscules, sans accents,
-  espaces ni tirets). Facebook redirige toute visite non connectée vers la page de connexion : les slugs ne peuvent pas
-  être validés automatiquement. Si une ville ne fonctionne pas, ouvrez Marketplace connecté, choisissez la ville dans
-  le filtre d'emplacement et copiez le segment après `/marketplace/` de l'URL (slug ou identifiant numérique).
-- Liste configurable avec `MARKETPLACE_CITIES` (`Nom=slug,Nom=slug,…`). Modifier la liste ne touche pas aux recherches
-  déjà enregistrées, mais une recherche liée à une ville retirée affichera le slug brut.
+Villes de secours pour résoudre le GPS : Montréal (`montreal`), Québec (`quebec`), Laval, Gatineau, Longueuil,
+Sherbrooke, Trois-Rivières (`troisrivieres`), Saguenay, Lévis (`levis`). Liste configurable avec `MARKETPLACE_CITIES`
+(`Nom=slug,Nom=slug,…`).
 
 ## Limite Facebook Marketplace (à lire)
 

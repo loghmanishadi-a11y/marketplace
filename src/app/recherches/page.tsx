@@ -21,8 +21,8 @@ export default async function SearchesPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Rechercher un article</h1>
         <p className="mt-1 text-sm text-zinc-600">
-          Enregistrez les articles que vous cherchez, puis ouvrez les recherches Facebook Marketplace correspondantes
-          dans les principales villes du Québec.
+          Décrivez ce que vous cherchez : l&apos;IA propose des mots-clés Marketplace, puis les recherches s&apos;ouvrent
+          autour de <strong>votre position</strong> (rayon 40&nbsp;km par défaut).
         </p>
       </div>
 

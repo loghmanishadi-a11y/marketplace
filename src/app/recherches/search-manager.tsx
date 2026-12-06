@@ -4,21 +4,37 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { SavedSearch } from "@/db/schema";
-import { describeSearch, RADIUS_OPTIONS_KM, type MarketplaceCity } from "@/lib/marketplace-search";
+import {
+  DEFAULT_RADIUS_KM,
+  describeSearch,
+  RADIUS_OPTIONS_KM,
+  type MarketplaceCity,
+} from "@/lib/marketplace-search";
 
 type SerializedSearch = Omit<SavedSearch, "createdAt"> & { createdAt: string };
 
-type FormState = { keyword: string; minPrice: string; maxPrice: string; city: string; radiusKm: string };
+type FormState = { keyword: string; minPrice: string; maxPrice: string; radiusKm: string };
 
-const EMPTY_FORM: FormState = { keyword: "", minPrice: "", maxPrice: "", city: "", radiusKm: "" };
+type Suggestion = {
+  keyword: string;
+  minPrice: number | null;
+  maxPrice: number | null;
+  rationale_fr: string;
+};
+
+const EMPTY_FORM: FormState = {
+  keyword: "",
+  minPrice: "",
+  maxPrice: "",
+  radiusKm: String(DEFAULT_RADIUS_KM),
+};
 
 function toForm(s: SerializedSearch): FormState {
   return {
     keyword: s.keyword,
     minPrice: s.minPrice == null ? "" : String(s.minPrice),
     maxPrice: s.maxPrice == null ? "" : String(s.maxPrice),
-    city: s.city ?? "",
-    radiusKm: s.radiusKm == null ? "" : String(s.radiusKm),
+    radiusKm: String(s.radiusKm ?? DEFAULT_RADIUS_KM),
   };
 }
 
@@ -40,6 +56,14 @@ export function SearchManager({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [specs, setSpecs] = useState("");
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [suggestError, setSuggestError] = useState<string | null>(null);
+  const [suggestModel, setSuggestModel] = useState<string | null>(null);
+  const [savingSuggestions, setSavingSuggestions] = useState(false);
 
   const allSelected = searches.length > 0 && searches.every((s) => selected.has(s.id));
 
@@ -65,8 +89,8 @@ export function SearchManager({
           keyword: form.keyword,
           minPrice: toNumber(form.minPrice),
           maxPrice: toNumber(form.maxPrice),
-          city: form.city || null,
-          radiusKm: toNumber(form.radiusKm),
+          city: null,
+          radiusKm: toNumber(form.radiusKm) ?? DEFAULT_RADIUS_KM,
         }),
       });
       const data = await res.json();
@@ -78,6 +102,70 @@ export function SearchManager({
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function askAi(e: React.FormEvent) {
+    e.preventDefault();
+    setSuggesting(true);
+    setSuggestError(null);
+    setSuggestions([]);
+    setPicked(new Set());
+    setSuggestModel(null);
+    try {
+      const res = await fetch("/api/searches/suggest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ specs }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Suggestion impossible");
+      const list = (data.suggestions ?? []) as Suggestion[];
+      setSuggestions(list);
+      setPicked(new Set(list.map((_, i) => i)));
+      setSuggestModel(typeof data.model === "string" ? data.model : null);
+    } catch (err) {
+      setSuggestError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSuggesting(false);
+    }
+  }
+
+  async function savePickedSuggestions() {
+    const toSave = suggestions.filter((_, i) => picked.has(i));
+    if (!toSave.length) return;
+    setSavingSuggestions(true);
+    setSuggestError(null);
+    try {
+      const created: SerializedSearch[] = [];
+      for (const s of toSave) {
+        const res = await fetch("/api/searches", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            keyword: s.keyword,
+            minPrice: s.minPrice,
+            maxPrice: s.maxPrice,
+            city: null,
+            radiusKm: DEFAULT_RADIUS_KM,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error ?? "Enregistrement impossible");
+        created.push(data as SerializedSearch);
+      }
+      setSearches((list) => [...created, ...list]);
+      setSelected((sel) => {
+        const next = new Set(sel);
+        for (const c of created) next.add(c.id);
+        return next;
+      });
+      setSuggestions([]);
+      setPicked(new Set());
+    } catch (err) {
+      setSuggestError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSavingSuggestions(false);
     }
   }
 
@@ -111,6 +199,15 @@ export function SearchManager({
     setSelected(allSelected ? new Set() : new Set(searches.map((s) => s.id)));
   }
 
+  function togglePick(index: number) {
+    setPicked((sel) => {
+      const next = new Set(sel);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
+  }
+
   function openResults() {
     const ids = searches.filter((s) => selected.has(s.id)).map((s) => s.id);
     if (ids.length) router.push(`/recherches/resultats?ids=${ids.join(",")}`);
@@ -118,8 +215,87 @@ export function SearchManager({
 
   return (
     <div className="space-y-6">
+      <form onSubmit={askAi} className="card space-y-4">
+        <div>
+          <h2 className="font-semibold">Décrire mon besoin (IA)</h2>
+          <p className="mt-1 text-sm text-zinc-600">
+            Décrivez l&apos;article voulu (type, marque, taille, budget…). L&apos;IA propose plusieurs mots-clés courts
+            optimisés pour Facebook Marketplace. Les recherches s&apos;ouvriront autour de{" "}
+            <strong>votre position GPS</strong>, rayon <strong>{DEFAULT_RADIUS_KM} km</strong>.
+          </p>
+        </div>
+        <div>
+          <label className="label" htmlFor="specs">
+            Spécifications
+          </label>
+          <textarea
+            id="specs"
+            className="input min-h-28"
+            placeholder="ex. Table de salle à manger en chêne massif, 6 à 8 places, bon état, budget 150 à 400 $"
+            value={specs}
+            onChange={(e) => setSpecs(e.target.value)}
+            required
+            maxLength={2000}
+          />
+        </div>
+        {suggestError && <p className="text-sm text-red-700">{suggestError}</p>}
+        <button type="submit" className="btn-primary" disabled={suggesting || !specs.trim()}>
+          {suggesting ? "Génération…" : "Proposer des recherches"}
+        </button>
+
+        {suggestions.length > 0 && (
+          <div className="space-y-3 border-t border-zinc-100 pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">
+                Suggestions{suggestModel ? ` · ${suggestModel}` : ""}
+              </h3>
+              <button
+                type="button"
+                className="btn-fb"
+                disabled={savingSuggestions || picked.size === 0}
+                onClick={() => void savePickedSuggestions()}
+              >
+                {savingSuggestions
+                  ? "Enregistrement…"
+                  : `Enregistrer la sélection (${picked.size})`}
+              </button>
+            </div>
+            <ul className="divide-y divide-zinc-100">
+              {suggestions.map((s, i) => (
+                <li key={`${s.keyword}-${i}`} className="flex items-start gap-3 py-3">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={picked.has(i)}
+                    onChange={() => togglePick(i)}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium">{s.keyword}</p>
+                    <p className="text-xs text-zinc-500">
+                      {[
+                        s.minPrice != null || s.maxPrice != null
+                          ? `${s.minPrice ?? "…"} $ – ${s.maxPrice ?? "…"} $`
+                          : null,
+                        `rayon ${DEFAULT_RADIUS_KM} km · autour de moi`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                    <p className="mt-1 text-sm text-zinc-600">{s.rationale_fr}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </form>
+
       <form onSubmit={submit} className="card space-y-4">
-        <h2 className="font-semibold">{editingId ? "Modifier la recherche" : "Ajouter un article recherché"}</h2>
+        <h2 className="font-semibold">{editingId ? "Modifier la recherche" : "Ajouter un mot-clé manuellement"}</h2>
+        <p className="text-sm text-zinc-600">
+          Pas besoin de choisir une ville : à l&apos;ouverture, le site utilise votre géolocalisation (rayon{" "}
+          {DEFAULT_RADIUS_KM} km par défaut).
+        </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <label className="label" htmlFor="keyword">
@@ -163,22 +339,9 @@ export function SearchManager({
               onChange={(e) => set("maxPrice", e.target.value)}
             />
           </div>
-          <div>
-            <label className="label" htmlFor="city">
-              Ville
-            </label>
-            <select id="city" className="input" value={form.city} onChange={(e) => set("city", e.target.value)}>
-              <option value="">Toutes les villes ({cities.length})</option>
-              {cities.map((c) => (
-                <option key={c.slug} value={c.slug}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
+          <div className="sm:col-span-2">
             <label className="label" htmlFor="radiusKm">
-              Rayon
+              Rayon autour de moi
             </label>
             <select
               id="radiusKm"
@@ -186,10 +349,9 @@ export function SearchManager({
               value={form.radiusKm}
               onChange={(e) => set("radiusKm", e.target.value)}
             >
-              <option value="">Par défaut (Facebook)</option>
               {RADIUS_OPTIONS_KM.map((r) => (
                 <option key={r} value={r}>
-                  {r} km
+                  {r} km{r === DEFAULT_RADIUS_KM ? " (recommandé)" : ""}
                 </option>
               ))}
             </select>

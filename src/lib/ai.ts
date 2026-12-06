@@ -294,3 +294,184 @@ export async function analyzePhotos(
     throw friendlyError(error, provider, model);
   }
 }
+
+export const searchSuggestionSchema = z.object({
+  suggestions: z
+    .array(
+      z.object({
+        keyword: z.string().trim().min(1).max(120),
+        minPrice: z.number().int().min(0).nullable(),
+        maxPrice: z.number().int().min(0).nullable(),
+        rationale_fr: z.string().max(200),
+      }),
+    )
+    .min(1)
+    .max(8),
+});
+
+export type SearchSuggestions = z.infer<typeof searchSuggestionSchema>;
+
+const searchSuggestJsonSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["suggestions"],
+  properties: {
+    suggestions: {
+      type: "array",
+      minItems: 1,
+      maxItems: 8,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["keyword", "minPrice", "maxPrice", "rationale_fr"],
+        properties: {
+          keyword: {
+            type: "string",
+            description: "Short Marketplace search query (2–6 words), no full sentences.",
+          },
+          minPrice: { type: ["integer", "null"] },
+          maxPrice: { type: ["integer", "null"] },
+          rationale_fr: {
+            type: "string",
+            description: "One short French sentence explaining why this query helps.",
+          },
+        },
+      },
+    },
+  },
+} as const;
+
+function searchSuggestSystemPrompt() {
+  return `You turn a buyer's item specifications into Facebook Marketplace search queries.
+Rules:
+- Output 3 to 6 complementary short keyword queries (not long sentences).
+- Marketplace ranks short queries better: product type + key attribute (brand, model, material, size).
+- Include both Canadian French and English variants when useful (Québec listings are bilingual).
+- Prefer concrete nouns over adjectives ("table chêne 6 places", not "belle table en bois").
+- Extract minPrice/maxPrice from the specs when stated; otherwise null. Prices in CAD whole dollars.
+- Do not invent a brand/model that the user did not mention.
+- Cover synonyms and alternate phrasings so the buyer does not miss listings.
+- rationale_fr: one short Canadian-French sentence.`;
+}
+
+function mockSearchSuggestions(specs: string): SearchSuggestions {
+  const snippet = specs.trim().slice(0, 40) || "article";
+  return {
+    suggestions: [
+      {
+        keyword: snippet,
+        minPrice: null,
+        maxPrice: null,
+        rationale_fr: "Requête de base tirée de votre description (mode démo sans IA).",
+      },
+      {
+        keyword: `${snippet} occasion`,
+        minPrice: null,
+        maxPrice: null,
+        rationale_fr: "Variante « occasion » pour élargir les annonces (mode démo).",
+      },
+    ],
+  };
+}
+
+function normalizeSuggestions(raw: unknown): SearchSuggestions {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const list = Array.isArray(r.suggestions) ? r.suggestions : [];
+  const suggestions = list
+    .filter((s): s is Record<string, unknown> => Boolean(s) && typeof s === "object")
+    .map((s) => {
+      const min =
+        typeof s.minPrice === "number"
+          ? Math.round(s.minPrice)
+          : typeof s.minPrice === "string"
+            ? Math.round(Number(s.minPrice.replace(/[^\d.]/g, "")))
+            : null;
+      const max =
+        typeof s.maxPrice === "number"
+          ? Math.round(s.maxPrice)
+          : typeof s.maxPrice === "string"
+            ? Math.round(Number(s.maxPrice.replace(/[^\d.]/g, "")))
+            : null;
+      return {
+        keyword: text(s.keyword).slice(0, 120),
+        minPrice: min != null && Number.isFinite(min) && min >= 0 ? min : null,
+        maxPrice: max != null && Number.isFinite(max) && max >= 0 ? max : null,
+        rationale_fr: text(s.rationale_fr).slice(0, 200) || "Variante de recherche proposée.",
+      };
+    })
+    .filter((s) => s.keyword.trim().length > 0)
+    .slice(0, 8);
+  return searchSuggestionSchema.parse({ suggestions });
+}
+
+/** From free-text buyer specs → short Marketplace keyword suggestions (+ optional price bounds). */
+export async function suggestMarketplaceSearches(
+  specs: string,
+): Promise<{ suggestions: SearchSuggestions["suggestions"]; model: string }> {
+  const trimmed = specs.trim();
+  if (!trimmed) throw new Error("Décrivez l'article recherché.");
+  if (trimmed.length > 2000) throw new Error("Description trop longue (max 2000 caractères).");
+
+  const config = aiConfig();
+  if (!config) {
+    throw new Error(
+      "Aucune clé d'IA configurée : définissez GEMINI_API_KEY (gratuit) ou OPENAI_API_KEY, puis redéployez. AI_MOCK=1 permet de tester sans IA.",
+    );
+  }
+  if (config.provider === "mock") {
+    return { suggestions: mockSearchSuggestions(trimmed).suggestions, model: "mock" };
+  }
+
+  const { provider, model } = config;
+  const client =
+    provider === "gemini"
+      ? new OpenAI({ apiKey: geminiKey(), baseURL: env("GEMINI_BASE_URL") ?? GEMINI_BASE_URL, maxRetries: 1 })
+      : new OpenAI({ maxRetries: 1 });
+
+  const base = {
+    model,
+    ...(provider === "openai" ? { temperature: 0.3 } : { reasoning_effort: "low" as const }),
+  };
+
+  try {
+    let completion;
+    let strict = true;
+    try {
+      completion = await client.chat.completions.create({
+        ...base,
+        response_format: {
+          type: "json_schema",
+          json_schema: { name: "marketplace_searches", strict: true, schema: searchSuggestJsonSchema },
+        },
+        messages: [
+          { role: "system", content: searchSuggestSystemPrompt() },
+          { role: "user", content: `Buyer specifications:\n${trimmed}` },
+        ],
+      });
+    } catch (error) {
+      if (!(error instanceof APIError) || error.status !== 400) throw error;
+      strict = false;
+      completion = await client.chat.completions.create({
+        model,
+        ...(provider === "openai" ? { temperature: 0.3 } : {}),
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "system",
+            content: `${searchSuggestSystemPrompt()}\nReply with a single JSON object matching this JSON Schema, and nothing else:\n${JSON.stringify(searchSuggestJsonSchema)}`,
+          },
+          { role: "user", content: `Buyer specifications:\n${trimmed}` },
+        ],
+      });
+    }
+
+    const content = completion.choices[0]?.message?.content;
+    if (!content) throw new Error("Réponse vide du modèle.");
+    const parsed = parseJson(content);
+    const result = strict ? searchSuggestionSchema.safeParse(parsed) : null;
+    const data = result?.success ? result.data : normalizeSuggestions(parsed);
+    return { suggestions: data.suggestions, model: completion.model ?? model };
+  } catch (error) {
+    throw friendlyError(error, provider, model);
+  }
+}
